@@ -1,6 +1,7 @@
 import { SDF_PRIMITIES, SDFPart, updateFigureBuffer } from "../lib/figure.js";
 import { vec3 } from "../lib/matrix.js";
 import {
+  computeRenderSize,
   getVariableLocations,
   initShaderProgram,
   initVerticeBufferRayMarching,
@@ -32,6 +33,7 @@ template.innerHTML = `
     flex: 1;
     display: flex;
     flex-direction: column;
+    min-height: 0;
   }
 
   p {
@@ -48,13 +50,13 @@ template.innerHTML = `
     align-items: center;
     justify-content: center;
     overflow: hidden;
+    min-height: 0;
   }
 
   canvas {
     display: block;
     max-width: 100%;
     max-height: 100%;
-    object-fit: contain;
     box-shadow: 0 0 20px rgba(0, 0, 0, 0.3);
   }
 
@@ -115,6 +117,9 @@ export class SDFCanvas extends HTMLElement {
   #readyPromise;
   #width;
   #height;
+  #resizeObserver;
+  #autoResize = true;
+  #aspectRatio = 1;
 
   async initialise() {
     //  get the fragmentShader from a glsl file
@@ -200,6 +205,7 @@ export class SDFCanvas extends HTMLElement {
       }
       this.#width = width;
       this.#height = height;
+      this.#aspectRatio = width > 0 && height > 0 ? width / height : 1;
 
       this.canvas =
         /** @type {HTMLCanvasElement | null} */ (this.shadowRoot.getElementById(
@@ -269,10 +275,77 @@ export class SDFCanvas extends HTMLElement {
    */
   async connectedCallback() {
     await this.#readyPromise;
-    this.width = this.#width;
-    this.height = this.#height;
+    this.#setupResizeObserver();
+    this.#syncCanvasSize();
     this.#drawScene();
     if (this.animating) this._animateStep();
+  }
+
+  disconnectedCallback() {
+    this.#resizeObserver?.disconnect();
+    this.#resizeObserver = undefined;
+  }
+
+  #setupResizeObserver() {
+    if (this.#resizeObserver || !this.#autoResize) return;
+
+    const target = this.canvas.parentElement ?? this.canvas;
+    this.#resizeObserver = new ResizeObserver(() => {
+      this.#syncCanvasSize();
+    });
+    this.#resizeObserver.observe(target);
+  }
+
+  /**
+   * Resize the drawing buffer to match the displayed canvas size.
+   * Keeps the rendered image aligned with the canvas element.
+   */
+  #syncCanvasSize() {
+    if (!this.#autoResize) return;
+    const container = this.canvas.parentElement ?? this.canvas;
+    const rect = container.getBoundingClientRect();
+    const dpr = globalThis.devicePixelRatio || 1;
+
+    // Fit a fixed aspect ratio inside the available container.
+    let cssWidth = rect.width;
+    let cssHeight = rect.height;
+    if (cssWidth <= 0 || cssHeight <= 0) return;
+    const aspect = this.#aspectRatio || 1;
+    if (cssWidth / cssHeight > aspect) {
+      cssWidth = cssHeight * aspect;
+    } else {
+      cssHeight = cssWidth / aspect;
+    }
+
+    const { width, height } = computeRenderSize(cssWidth, cssHeight, dpr, 2);
+
+    if (width === this.#width && height === this.#height) {
+      this.canvas.style.width = `${cssWidth}px`;
+      this.canvas.style.height = `${cssHeight}px`;
+      return;
+    }
+
+    this.#width = width;
+    this.#height = height;
+    this.canvas.width = width;
+    this.canvas.height = height;
+    this.canvas.style.width = `${cssWidth}px`;
+    this.canvas.style.height = `${cssHeight}px`;
+
+    if (this.#gl && this.#vars_loc) {
+      this.#gl.viewport(0, 0, width, height);
+      this.#gl.uniform1i(this.#vars_loc.get("width"), width);
+      this.#gl.uniform1i(this.#vars_loc.get("height"), height);
+    }
+
+    this.dispatchEvent(
+      new CustomEvent("render-resize", {
+        detail: { width, height },
+        bubbles: true,
+      }),
+    );
+
+    this.updateSceneRender();
   }
 
   /** @brief Create the transparent scene, initialise used variables and */
@@ -299,12 +372,13 @@ export class SDFCanvas extends HTMLElement {
     ); // 3d-vector (x,y,z)
     this.#gl.uniform1i(
       this.#vars_loc.get("width"),
-      SDFCanvas.WIDTH,
+      this.#width,
     ); // int
     this.#gl.uniform1i(
       this.#vars_loc.get("height"),
-      SDFCanvas.HEIGHT,
+      this.#height,
     ); // int
+    this.#gl.viewport(0, 0, this.#width, this.#height);
 
     this.updateSceneRender();
   }
@@ -389,38 +463,31 @@ export class SDFCanvas extends HTMLElement {
     return this.#figure;
   }
   set width(value) {
-    // TODO
-    this.canvas.width = value;
-    // TODO
-    this.#gl.uniform1i(
-      this.#vars_loc.get("width"),
-      value,
-    );
-    this.#gl.viewport(0, 0, this.canvas.width, this.canvas.height);
-    // this.#gl.clearColor(0.0, 0.0, 0.0, 0.0); // Clear to black, fully opaque
-    // this.#gl.clearDepth(1.0); // Clear everything
-    // this.#gl.clear(this.#gl.COLOR_BUFFER_BIT | this.#gl.DEPTH_BUFFER_BIT);
+    const next = Math.max(1, Math.round(Number(value) || 0));
+    this.#autoResize = false;
+    this.#width = next;
+    this.canvas.width = next;
+    if (this.#gl && this.#vars_loc) {
+      this.#gl.uniform1i(this.#vars_loc.get("width"), next);
+      this.#gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+      this.updateSceneRender();
+    }
   }
   get width() {
-    // TODO
     return this.#width;
   }
   set height(value) {
-    // TODO
-    this.canvas.height = value;
-
-    // TODO
-    this.#gl.uniform1i(
-      this.#vars_loc.get("height"),
-      value,
-    );
-    this.#gl.viewport(0, 0, this.canvas.width, this.canvas.height);
-    // this.#gl.clearColor(0.0, 0.0, 0.0, 0.0); // Clear to black, fully opaque
-    // this.#gl.clearDepth(1.0); // Clear everything
-    // this.#gl.clear(this.#gl.COLOR_BUFFER_BIT | this.#gl.DEPTH_BUFFER_BIT);
+    const next = Math.max(1, Math.round(Number(value) || 0));
+    this.#autoResize = false;
+    this.#height = next;
+    this.canvas.height = next;
+    if (this.#gl && this.#vars_loc) {
+      this.#gl.uniform1i(this.#vars_loc.get("height"), next);
+      this.#gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+      this.updateSceneRender();
+    }
   }
   get height() {
-    // TODO
     return this.#height;
   }
 

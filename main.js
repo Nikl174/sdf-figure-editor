@@ -347,16 +347,20 @@ async function main() {
     current_figure_id = event.detail;
   });
 
-  canvas.height = resolution_height_box.valueAsNumber;
-  canvas.width = resolution_width_box.valueAsNumber;
-  resolution_height_box.addEventListener("focusout", (event) => {
-    // console.log(event.target);
-    canvas.height = event.target.valueAsNumber;
-  });
-  resolution_width_box.addEventListener("focusout", (event) => {
-    // console.log(event.target);
-    canvas.width = event.target.valueAsNumber;
-  });
+  // The canvas sizes itself responsively to fill the available space.
+  const syncResolutionInputs = () => {
+    if (resolution_width_box) {
+      resolution_width_box.value = String(canvas.width);
+      resolution_width_box.readOnly = true;
+    }
+    if (resolution_height_box) {
+      resolution_height_box.value = String(canvas.height);
+      resolution_height_box.readOnly = true;
+    }
+  };
+  syncResolutionInputs();
+  canvas.addEventListener("render-resize", syncResolutionInputs);
+  globalThis.requestAnimationFrame(syncResolutionInputs);
   animate_box?.addEventListener("change", (event) => {
     canvas.animating = event.target.checked;
   });

@@ -67,9 +67,8 @@
       font-family: var(--font-sans);
       color: var(--text-main);
       height: 100vh;
-      /* overflow: hidden; */
+      overflow: hidden;
       /* Desktop app feel */
-      overflow: auto;
       display: flex;
       flex-direction: column;
     }
@@ -78,7 +77,8 @@
     #sdf {
       display: flex;
       flex-direction: row;
-      height: 100%;
+      flex: 1;
+      min-height: 0;
       width: 100%;
     }
 
