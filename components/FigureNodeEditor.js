@@ -1,5 +1,24 @@
 import { vec3 } from "../lib/matrix.js";
 
+// Number of decimal places shown in the numeric controls.
+const FLOAT_DIGITS = 4;
+const FLOAT_FACTOR = 10 ** FLOAT_DIGITS;
+
+/**
+ * Round a numeric value to the display precision used by the editor.
+ * Non-numeric or empty inputs are returned unchanged.
+ * @param {number | string | null | undefined} value
+ * @returns {string} the value formatted for display
+ */
+function formatFloat(value) {
+  if (value === "" || value === null || value === undefined) {
+    return String(value ?? "");
+  }
+  const number = Number(value);
+  if (!Number.isFinite(number)) return String(value);
+  return String(Math.round(number * FLOAT_FACTOR) / FLOAT_FACTOR);
+}
+
 const template = document.createElement("template");
 
 template.innerHTML = `
@@ -341,7 +360,7 @@ export class FigureNodeEditor extends HTMLElement {
   bindControl(property, slider, input) {
     // Slider -> input
     slider.addEventListener("input", () => {
-      input.value = slider.value;
+      input.value = formatFloat(slider.value);
 
       this.emitValueChange(
         property,
@@ -356,6 +375,18 @@ export class FigureNodeEditor extends HTMLElement {
       this.emitValueChange(
         property,
         parseFloat(input.value),
+      );
+    });
+
+    // Keep the displayed value at the editor precision once editing ends.
+    input.addEventListener("change", () => {
+      const value = formatFloat(input.value);
+      input.value = value;
+      slider.value = value;
+
+      this.emitValueChange(
+        property,
+        parseFloat(value),
       );
     });
   }
@@ -378,14 +409,14 @@ export class FigureNodeEditor extends HTMLElement {
    * @param {vec3} color color in RGB to set
    */
   setValues({ radius, phi, theta }, color, sdf) {
-    this.radiusSlider.value = radius;
-    this.radiusInput.value = radius;
+    this.radiusSlider.value = formatFloat(radius);
+    this.radiusInput.value = formatFloat(radius);
 
-    this.phiSlider.value = phi;
-    this.phiInput.value = phi;
+    this.phiSlider.value = formatFloat(phi);
+    this.phiInput.value = formatFloat(phi);
 
-    this.thetaSlider.value = theta;
-    this.thetaInput.value = theta;
+    this.thetaSlider.value = formatFloat(theta);
+    this.thetaInput.value = formatFloat(theta);
 
     this.sdfSelect.value = sdf
 

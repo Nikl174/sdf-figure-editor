@@ -22,6 +22,11 @@ const CAM_THETA = Math.PI / 2;
 const CAM_PHI = Math.PI / 2;
 // radius from camera to [0,0,0]
 const CAM_RADIUS = 12;
+// Number of decimal places kept when serializing figures to JSON.
+const JSON_FLOAT_DIGITS = 4;
+const JSON_FLOAT_FACTOR = 10 ** JSON_FLOAT_DIGITS;
+// Indentation used when pretty-printing figure JSON.
+const JSON_INDENT = 2;
 
 // camera movement TODO
 let radius = CAM_RADIUS;
@@ -71,6 +76,20 @@ function animate(animVars) {
   }
 
   animVars.custom.set("camRotRad", camRotRad);
+}
+
+/**
+ * JSON.stringify replacer that rounds floating point values to a fixed
+ * number of decimal places.
+ * @param {string} _key
+ * @param {*} value
+ * @returns {*}
+ */
+function limitFloatPrecision(_key, value) {
+  if (typeof value === "number" && !Number.isInteger(value)) {
+    return Math.round(value * JSON_FLOAT_FACTOR) / JSON_FLOAT_FACTOR;
+  }
+  return value;
 }
 
 /**
@@ -448,7 +467,12 @@ async function main() {
 
     const figure_list = figure.transformToList(fig_pos, identity);
     canvas.figure = convertFigureListToSDFPart(figure_list);
-    editor.figureText = JSON.stringify(figure);
+    editor.figureText = JSON.stringify(
+      figure,
+      limitFloatPrecision,
+      JSON_INDENT,
+    );
+
   });
   // ---------
 
@@ -456,7 +480,11 @@ async function main() {
   // ---------
   const figure_list = figure.transformToList(fig_pos, identity);
   canvas.figure = convertFigureListToSDFPart(figure_list);
-  editor.figureText = JSON.stringify(figure);
+  editor.figureText = JSON.stringify(
+    figure,
+    limitFloatPrecision,
+    JSON_INDENT,
+  );
   console.log("Figure: ", editor.figureText);
   node_tree.figure = JSON.parse(editor.figureText);
   // updateNodeEditor(node_editor, figure, current_figure_id);
