@@ -310,6 +310,10 @@ async function main() {
   const animate_box = /** @type {HTMLInputElement|null}*/ (document
     .getElementById("animate"));
   canvas.animating = animate_box.checked;
+  const quality_preset_box = /** @type {HTMLSelectElement|null}*/ (document
+    .getElementById("quality-preset"));
+  const quality_box = /** @type {HTMLInputElement|null}*/ (document
+    .getElementById("quality"));
   const resolution_width_box = /** @type {HTMLInputElement|null}*/ (document
     .getElementById("width"));
   const resolution_height_box = /** @type {HTMLInputElement|null}*/ (document
@@ -347,20 +351,67 @@ async function main() {
     current_figure_id = event.detail;
   });
 
-  // The canvas sizes itself responsively to fill the available space.
+  // Canvas sizes itself responsively; resolution inputs control aspect ratio.
+  let aspectRatio = (resolution_width_box?.valueAsNumber || 500) /
+    (resolution_height_box?.valueAsNumber || 500);
+  if (!Number.isFinite(aspectRatio) || aspectRatio <= 0) aspectRatio = 1;
+
   const syncResolutionInputs = () => {
-    if (resolution_width_box) {
-      resolution_width_box.value = String(canvas.width);
-      resolution_width_box.readOnly = true;
-    }
-    if (resolution_height_box) {
-      resolution_height_box.value = String(canvas.height);
-      resolution_height_box.readOnly = true;
+    if (resolution_width_box) resolution_width_box.value = String(canvas.width);
+    if (resolution_height_box) resolution_height_box.value = String(canvas.height);
+    if (canvas.width > 0 && canvas.height > 0) {
+      aspectRatio = canvas.width / canvas.height;
     }
   };
-  syncResolutionInputs();
+
+  const applyResolution = () => {
+    const w = resolution_width_box?.valueAsNumber || 500;
+    const h = resolution_height_box?.valueAsNumber || 500;
+    if (w > 0 && h > 0) {
+      aspectRatio = w / h;
+      canvas.setAspectRatio(w, h);
+    }
+  };
+
+  resolution_width_box?.addEventListener("change", () => {
+    const w = resolution_width_box.valueAsNumber;
+    if (!(w > 0)) return;
+    resolution_height_box.value = String(Math.max(1, Math.round(w / aspectRatio)));
+    applyResolution();
+  });
+  resolution_height_box?.addEventListener("change", () => {
+    const h = resolution_height_box.valueAsNumber;
+    if (!(h > 0)) return;
+    resolution_width_box.value = String(Math.max(1, Math.round(h * aspectRatio)));
+    applyResolution();
+  });
+
   canvas.addEventListener("render-resize", syncResolutionInputs);
   globalThis.requestAnimationFrame(syncResolutionInputs);
+
+  const applyQuality = () => {
+    if (!quality_box) return;
+    const value = Number(quality_box.value);
+    if (!Number.isFinite(value) || value <= 0) return;
+    canvas.renderScale = value;
+    if (quality_preset_box) {
+      const matching = Array.from(quality_preset_box.options).find(
+        (option) => option.value !== "custom" && Number(option.value) === value,
+      );
+      quality_preset_box.value = matching ? matching.value : "custom";
+    }
+  };
+
+  quality_preset_box?.addEventListener("change", () => {
+    if (!quality_box || !quality_preset_box) return;
+    if (quality_preset_box.value === "custom") return;
+    quality_box.value = quality_preset_box.value;
+    applyQuality();
+  });
+  quality_box?.addEventListener("change", applyQuality);
+
+  applyQuality();
+  applyResolution();
   animate_box?.addEventListener("change", (event) => {
     canvas.animating = event.target.checked;
   });

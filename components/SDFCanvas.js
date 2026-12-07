@@ -120,6 +120,7 @@ export class SDFCanvas extends HTMLElement {
   #resizeObserver;
   #autoResize = true;
   #aspectRatio = 1;
+  #renderScale = 1;
 
   async initialise() {
     //  get the fragmentShader from a glsl file
@@ -317,7 +318,13 @@ export class SDFCanvas extends HTMLElement {
       cssHeight = cssWidth / aspect;
     }
 
-    const { width, height } = computeRenderSize(cssWidth, cssHeight, dpr, 2);
+    const { width, height } = computeRenderSize(
+      cssWidth,
+      cssHeight,
+      dpr,
+      2,
+      this.#renderScale,
+    );
 
     if (width === this.#width && height === this.#height) {
       this.canvas.style.width = `${cssWidth}px`;
@@ -489,6 +496,31 @@ export class SDFCanvas extends HTMLElement {
   }
   get height() {
     return this.#height;
+  }
+
+  get renderScale() {
+    return this.#renderScale;
+  }
+  set renderScale(value) {
+    const next = Number(value);
+    this.#renderScale = Number.isFinite(next) && next > 0
+      ? Math.min(1, next)
+      : 1;
+    this.#syncCanvasSize();
+  }
+
+  /**
+   * Set the target aspect ratio used for responsive fitting.
+   * @param {number} width
+   * @param {number} height
+   */
+  setAspectRatio(width, height) {
+    const w = Number(width);
+    const h = Number(height);
+    if (!(w > 0) || !(h > 0)) return;
+    this.#aspectRatio = w / h;
+    this.#autoResize = true;
+    this.#syncCanvasSize();
   }
 
   /**
