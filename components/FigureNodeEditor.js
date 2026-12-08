@@ -1,8 +1,14 @@
 import { vec3 } from "../lib/matrix.js";
+import { getSDFParamSchema } from "../lib/figure.js";
 
 // Number of decimal places shown in the numeric controls.
 const FLOAT_DIGITS = 4;
 const FLOAT_FACTOR = 10 ** FLOAT_DIGITS;
+
+// Default value used for parts that do not specify smooth_min.
+const DEFAULT_SMOOTH_MIN = 0.05;
+// Shared step used by the dynamically generated SDF parameter sliders.
+const PARAM_STEP = 0.01;
 
 /**
  * Round a numeric value to the display precision used by the editor.
@@ -175,10 +181,19 @@ template.innerHTML = `
     </div>
   </div>
 
+  <!-- Smooth Min -->
+  <div class="slider-group">
+    <div class="slider-header">
+      <label for="smoothMinSlider">Smooth Min</label>
+      <input class="value-input" type="number" id="smoothMinInput" min="0" max="1" step="0.01">
+    </div>
+    <input type="range" id="smoothMinSlider" min="0" max="1" step="0.01">
+  </div>
+
   <!-- Radius -->
   <div class="slider-group">
     <div class="slider-header">
-      <label for="radiusSlider">Radius</label>
+      <label for="radiusSlider">Length</label>
       <input class="value-input" type="number" id="radiusInput" min="0.1" max="2.0" step="0.01">
     </div>
     <input type="range" id="radiusSlider" min="0" max="2.0" step="0.01" list="radiusTicks">
@@ -222,6 +237,9 @@ template.innerHTML = `
     </div>
   </div>
 
+  <!-- Per-SDF Parameters (generated dynamically) -->
+  <div id="paramControls"></div>
+
 </fieldset>
 `;
 
@@ -257,6 +275,13 @@ export class FigureNodeEditor extends HTMLElement {
     // Color
     this.colorInput = this.shadowRoot.getElementById("colorInput");
     this.colorHexInput = this.shadowRoot.getElementById("colorHexInput");
+
+    // Smooth min
+    this.smoothMinSlider = this.shadowRoot.getElementById("smoothMinSlider");
+    this.smoothMinInput = this.shadowRoot.getElementById("smoothMinInput");
+
+    // Dynamic per-SDF parameter container
+    this.paramControlsEl = this.shadowRoot.getElementById("paramControls");
 
     // sdf menu
     this.sdfSelect = this.shadowRoot.getElementById("sdfSelect");
@@ -315,6 +340,10 @@ export class FigureNodeEditor extends HTMLElement {
 
     // listener for SDF dropdown
     this.sdfSelect.addEventListener("change", (event) => {
+      // Rebuild the per-SDF parameter controls for the newly selected type,
+      // showing the schema defaults. The node's extra_param is reset to these
+      // same defaults in main.js when the SDF type changes.
+      this._renderParamControls(Number(event.target.value));
       this.dispatchEvent(
         new CustomEvent("value-change", {
           detail: {
@@ -344,6 +373,12 @@ export class FigureNodeEditor extends HTMLElement {
       "theta",
       this.thetaSlider,
       this.thetaInput,
+    );
+
+    this.bindControl(
+      "smoothMin",
+      this.smoothMinSlider,
+      this.smoothMinInput,
     );
 
     this._render();
@@ -407,8 +442,11 @@ export class FigureNodeEditor extends HTMLElement {
 
   /**
    * @param {vec3} color color in RGB to set
+   * @param {number} sdf selected SDF primitive
+   * @param {{smooth_min?: number, extra_param?: number[]}} [param] the
+   *   SDF parameter object of the node used to populate the dynamic controls
    */
-  setValues({ radius, phi, theta }, color, sdf) {
+  setValues({ radius, phi, theta }, color, sdf, param) {
     this.radiusSlider.value = formatFloat(radius);
     this.radiusInput.value = formatFloat(radius);
 
@@ -422,6 +460,119 @@ export class FigureNodeEditor extends HTMLElement {
 
     this.colorInput.value = this._vec3ToHex(color);
     this.colorHexInput.value = this._vec3ToHex(color);
+
+    const params = param ?? null;
+    this._renderParamControls(sdf, params);
+
+    const smooth = params?.smooth_min ?? DEFAULT_SMOOTH_MIN;
+    this.smoothMinSlider.value = formatFloat(smooth);
+    this.smoothMinInput.value = formatFloat(smooth);
+  }
+
+  /**
+   * @brief Render the parameter controls for the given SDF type.
+   * One slider + number group per entry of the SDF parameter schema.
+   * Values are read from the node's extra_param array, falling back to the
+   * schema defaults when absent.
+   * @param {number} sdf the SDF primitive to build controls for
+   * @param {{extra_param?: number[]}|null} [param] node param object
+   */
+  _renderParamControls(sdf, param) {
+    this._paramControls = [];
+    if (!this.paramControlsEl) return;
+
+    this.paramControlsEl.innerHTML = "";
+    const schema = getSDFParamSchema(sdf);
+    if (schema.length === 0) return;
+
+    const extra = Array.isArray(param?.extra_param)
+      ? param.extra_param
+      : [];
+
+    for (const def of schema) {
+      const value = extra[def.index] ?? def.default;
+
+      const group = document.createElement("div");
+      group.className = "slider-group";
+
+      const header = document.createElement("div");
+      header.className = "slider-header";
+
+      const label = document.createElement("label");
+      label.setAttribute("for", `param-${def.key}`);
+      label.textContent = def.label;
+
+      const input = document.createElement("input");
+      input.className = "value-input";
+      input.type = "number";
+      input.id = `param-${def.key}-input`;
+      input.min = String(def.min);
+      input.max = String(def.max);
+      input.step = String(PARAM_STEP);
+      input.value = formatFloat(value);
+
+      header.appendChild(label);
+      header.appendChild(input);
+
+      const slider = document.createElement("input");
+      slider.type = "range";
+      slider.id = `param-${def.key}-slider`;
+      slider.min = String(def.min);
+      slider.max = String(def.max);
+      slider.step = String(PARAM_STEP);
+      slider.value = String(value);
+
+      group.appendChild(header);
+      group.appendChild(slider);
+      this.paramControlsEl.appendChild(group);
+
+      this.bindParamControl(def, slider, input);
+      this._paramControls.push({ def, slider, input });
+    }
+  }
+
+  /**
+   * @brief Bind a dynamic SDF parameter control, emitting
+   * `{ property: "param", key, index, value }` events on input.
+   * @param {import("../lib/figure.js").SDFParamDef} def
+   * @param {HTMLInputElement} slider
+   * @param {HTMLInputElement} input
+   */
+  bindParamControl(def, slider, input) {
+    const emit = (value) => {
+      this.dispatchEvent(
+        new CustomEvent("value-change", {
+          detail: {
+            property: "param",
+            key: def.key,
+            index: def.index,
+            value: value,
+          },
+          bubbles: true,
+          composed: true,
+        }),
+      );
+    };
+
+    // Slider -> input
+    slider.addEventListener("input", () => {
+      input.value = formatFloat(slider.value);
+      emit(parseFloat(slider.value));
+    });
+
+    // Input -> slider
+    input.addEventListener("input", () => {
+      slider.value = input.value;
+      emit(parseFloat(input.value));
+    });
+
+    // Keep the displayed value at the editor precision once editing ends.
+    input.addEventListener("change", () => {
+      const value = formatFloat(input.value);
+      input.value = value;
+      slider.value = value;
+      emit(parseFloat(value));
+    });
   }
 
   setSelection(name) {

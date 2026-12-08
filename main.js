@@ -6,7 +6,7 @@ import { SDFCanvas } from "./components/SDFCanvas.js";
 import { SDFEditor } from "./components/FigureEditor.js";
 import { FigureNodeEditor } from "./components/FigureNodeEditor.js";
 import { FigureTree } from "./components/FigureTree.js";
-import { SDF_PRIMITIES, SDFPart } from "./lib/figure.js";
+import { SDF_PRIMITIES, SDF_PARAM_SCHEMAS, SDFPart } from "./lib/figure.js";
 import { FigureNode } from "./lib/figureGraph.js";
 import { mat3, vec3 } from "./lib/matrix.js";
 
@@ -26,7 +26,7 @@ const CAM_RADIUS = 12;
 const JSON_FLOAT_DIGITS = 4;
 const JSON_FLOAT_FACTOR = 10 ** JSON_FLOAT_DIGITS;
 // Indentation used when pretty-printing figure JSON.
-const JSON_INDENT = 2;
+const JSON_INDENT = 0;
 
 // camera movement TODO
 let radius = CAM_RADIUS;
@@ -259,7 +259,7 @@ function updateNodeEditor(editor, root, name) {
   const node = root.findNodeByName(name);
   console.log(name, node, root);
   editor.setSelection(name);
-  editor.setValues(node.vector, node.param.color, node.param.sdf);
+  editor.setValues(node.vector, node.param.color, node.param.sdf, node.param);
   // TODO color
 }
 
@@ -458,9 +458,26 @@ async function main() {
         node.vector = vec;
         break;
       }
-      case "sdf":
+      case "sdf": {
         node.param.sdf = event.detail.value;
+        // Reset the SDF parameter array to the defaults of the newly
+        // selected SDF type so the rendered part matches the editor sliders.
+        const schema = SDF_PARAM_SCHEMAS[Number(event.detail.value)];
+        node.param.extra_param = (schema ?? []).map((def) => def.default);
         break;
+      }
+      case "smoothMin":
+        node.param.smooth_min = event.detail.value;
+        break;
+      case "param": {
+        // Write to the extra_param slot declared by the SDF parameter schema.
+        const index = event.detail.index;
+        if (!Array.isArray(node.param.extra_param)) {
+          node.param.extra_param = [0, 0, 0];
+        }
+        node.param.extra_param[index] = event.detail.value;
+        break;
+      }
       default:
         console.warn("property not defined!", event.detail.property);
     }
