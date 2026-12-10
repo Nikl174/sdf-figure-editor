@@ -204,6 +204,18 @@ function setupAnimationToggle(canvas) {
 }
 
 /**
+ * @brief Wire the theme toggle button to switch the light/dark stylesheet
+ * theme (the stylesheet reacts to the "light" class on <html>).
+ */
+function setupThemeToggle() {
+  const theme_toggle = /** @type {HTMLElement|null}*/ (document
+    .getElementById("theme-toggle"));
+  theme_toggle?.addEventListener("click", () => {
+    document.documentElement.classList.toggle("light");
+  });
+}
+
+/**
  * @brief Show/hide the tree and node editor panels from the "edit" checkbox.
  * @param {FigureNodeEditor|null} node_editor the node editor element
  * @param {FigureTree|null} node_tree the tree element
@@ -327,6 +339,7 @@ async function main() {
     .getElementById("node-editor"));
   const node_tree = /** @type {FigureTree|null}*/ (document
     .getElementById("node-tree"));
+  setupThemeToggle();
   setupFigurePanel(node_editor, node_tree);
   setupTree(node_tree, figure, node_editor);
   setupNodeEditor(node_editor, figure, canvas, editor);
