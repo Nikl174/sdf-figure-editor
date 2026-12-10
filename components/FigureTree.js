@@ -146,28 +146,33 @@ export class FigureTree extends HTMLElement {
    * @type {SceneGraphData|null} Internal reference to the scene graph data.
    * @private
    */
-  _figure;
+  #figure;
 
   /**
    * @type {string|null} ID of the currently selected node.
    * @private
    */
-  _selectedNodeId;
+  #selectedNodeId;
 
   /**
    * @type {Config|null} Configuration options for parsing the scene graph data.
    * @private
    */
-  _config;
+  #config;
+
+  /** @type {HTMLElement|null} Internal reference to the tree panel container. */
+  #treeContainer;
+  /** @type {HTMLElement|null} Internal reference to the action buttons container. */
+  #buttonsContainer;
 
   /**
    * Constructor for the FigureTree component.
    */
   constructor() {
     super();
-    this._figure = null;
-    this._selectedNodeId = null;
-    this._config = null;
+    this.#figure = null;
+    this.#selectedNodeId = null;
+    this.#config = null;
 
     // Attach shadow DOM
     this.attachShadow({ mode: "open" });
@@ -176,11 +181,11 @@ export class FigureTree extends HTMLElement {
     this.shadowRoot.appendChild(template.content.cloneNode(true));
 
     // Store references
-    this._treeContainer = this.shadowRoot.querySelector(".tree-panel");
-    this._buttonsContainer = this.shadowRoot.querySelector(".buttons");
+    this.#treeContainer = this.shadowRoot.querySelector(".tree-panel");
+    this.#buttonsContainer = this.shadowRoot.querySelector(".buttons");
 
     // Event delegation for tree clicks TODO?
-    this._treeContainer?.addEventListener(
+    this.#treeContainer?.addEventListener(
       "click",
       this._onTreeClick.bind(this),
     );
@@ -193,12 +198,12 @@ export class FigureTree extends HTMLElement {
    * @type {SceneGraphData|null}
    */
   get figure() {
-    return this._figure;
+    return this.#figure;
   }
 
   set figure(value) {
-    this._figure = value;
-    this._selectedNodeId = null;
+    this.#figure = value;
+    this.#selectedNodeId = null;
     this._renderTree();
   }
 
@@ -209,11 +214,11 @@ export class FigureTree extends HTMLElement {
    * @type {Config|null}
    */
   get config() {
-    return this._config;
+    return this.#config;
   }
 
   set config(value) {
-    this._config = {
+    this.#config = {
       nameKey: value?.nameKey || "name",
       typeKey: value?.typeKey || "type",
       childrenKey: value?.childrenKey || "children",
@@ -227,7 +232,7 @@ export class FigureTree extends HTMLElement {
    * @returns {SceneGraphData|null} A deep clone of the figure data.
    */
   getData() {
-    return structuredClone(this._figure);
+    return structuredClone(this.#figure);
   }
 
   /**
@@ -236,11 +241,11 @@ export class FigureTree extends HTMLElement {
    * @param {string} name - Name of the node to select.
    */
   selectNode(name) {
-    const node = this._findNodeByName(this._figure, name);
+    const node = this._findNodeByName(this.#figure, name);
     if (node) {
-      this._selectedNodeId = node[this._config.nameKey];
+      this.#selectedNodeId = node[this.#config.nameKey];
       this.dispatchEvent(
-        new CustomEvent("select", { detail: this._selectedNodeId }),
+        new CustomEvent("select", { detail: this.#selectedNodeId }),
       );
     }
   }
@@ -254,13 +259,13 @@ export class FigureTree extends HTMLElement {
    * If no figure is provided, displays a "No data" message.
    */
   _renderTree() {
-    if (!this._figure) {
-      this._treeContainer.innerHTML = '<p style="color:#999">No data</p>';
+    if (!this.#figure) {
+      this.#treeContainer.innerHTML = '<p style="color:#999">No data</p>';
       return;
     }
 
-    const treeHtml = this._renderTreeNode(this._figure);
-    this._treeContainer.innerHTML = `<ul id='root'>${treeHtml}</ul>`;
+    const treeHtml = this._renderTreeNode(this.#figure);
+    this.#treeContainer.innerHTML = `<ul id='root'>${treeHtml}</ul>`;
   }
 
   /**
@@ -270,21 +275,21 @@ export class FigureTree extends HTMLElement {
    * @returns {string} HTML string representing the node.
    */
   _renderTreeNode(node) {
-    const hasChildren = node[this._config.childrenKey] &&
-      node[this._config.childrenKey].length > 0;
-    const isSelected = node[this._config.nameKey] === this._selectedNodeId;
+    const hasChildren = node[this.#config.childrenKey] &&
+      node[this.#config.childrenKey].length > 0;
+    const isSelected = node[this.#config.nameKey] === this.#selectedNodeId;
 
     const rowClass = `node-row${isSelected ? " selected" : ""}`;
     const toggleHtml = hasChildren
       ? `<span class="toggle" data-action="toggle">▼</span>`
       : `<span class="toggle" >-</span>`; // TODO
 
-    const nodeName = node[this._config.nameKey]; // || "Unnamed";
-    const nodeType = node[this._config.typeKey]
-      ? `<span class="node-type">(${node[this._config.typeKey]})</span>`
+    const nodeName = node[this.#config.nameKey]; // || "Unnamed";
+    const nodeType = node[this.#config.typeKey]
+      ? `<span class="node-type">(${node[this.#config.typeKey]})</span>`
       : "";
 
-    let html = `<li data-node-id="${node[this._config.nameKey]}">
+    let html = `<li data-node-id="${node[this.#config.nameKey]}">
       <div class="${rowClass}" data-action="select">
         ${toggleHtml}
         <span class="node-name">${this._escapeHtml(nodeName)}${nodeType}</span>
@@ -292,7 +297,7 @@ export class FigureTree extends HTMLElement {
 
     if (hasChildren) {
       html += `<ul>`;
-      for (const child of node[this._config.childrenKey]) {
+      for (const child of node[this.#config.childrenKey]) {
         html += this._renderTreeNode(child);
       }
       html += `</ul>`;
@@ -337,26 +342,27 @@ export class FigureTree extends HTMLElement {
     }
 
     // If action is "select" or unspecified, handle node selection
-    if (this._selectedNodeId === nodeId) {
+    if (this.#selectedNodeId === nodeId) {
       // deselect
-      this._selectedNodeId = null;
-      this._buttonsContainer.style.display = "none";
+      this.#selectedNodeId = null;
+      this.#buttonsContainer.style.display = "none";
     } else {
-      // this._buttonsContainer.style.display = "flex";
-      this._selectedNodeId = nodeId;
+      // this.#buttonsContainer.style.display = "flex";
+      this.#selectedNodeId = nodeId;
     }
     this.dispatchEvent(
-      new CustomEvent("select", { detail: this._selectedNodeId }),
+      new CustomEvent("select", { detail: this.#selectedNodeId }),
     );
     this._renderTree();
   }
 
   /**
    * Handles click events on the add below button.
+   * Not yet wired to any button (dead handler, kept by choice).
    *
-   * @param {Event} event - The click event.
+   * @param {Event} _event - The click event.
    */
-  _onTreeChange(event) {}
+  _onTreeChange(_event) {}
 
   // ----------------------------------------------------------------------
   // Helper methods
@@ -371,12 +377,12 @@ export class FigureTree extends HTMLElement {
    */
   _findNodeByName(node, name) {
     // Check if current node matches the name
-    const nameKey = this._config.nameKey;
+    const nameKey = this.#config.nameKey;
     if (node[nameKey] === name) {
       return node;
     }
 
-    const childrenKey = this._config.childrenKey;
+    const childrenKey = this.#config.childrenKey;
     if (!node[childrenKey] || !Array.isArray(node[childrenKey])) {
       return null;
     }

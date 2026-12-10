@@ -169,7 +169,7 @@ template.innerHTML = `
   <div class="slider-group">
     <div class="slider-header">
       <label for="radiusSlider">Name</label>
-      <input class="value-input" type="string" id="itemDisplay" >
+      <input class="value-input" type="text" id="itemDisplay" >
     </div>
   </div>
 
@@ -244,13 +244,18 @@ template.innerHTML = `
 `;
 
 export class FigureNodeEditor extends HTMLElement {
+  /**
+   * SDF dropdown options (`{label, value}` list) populating `#sdfSelect`.
+   * Backing field of the `sdfOptions` accessor.
+   * @type {Array<{label: string, value: number}>|null}
+   */
+  _sdfOptions = null;
+
   constructor() {
     super();
 
     this.attachShadow({ mode: "open" });
     this.shadowRoot.appendChild(template.content.cloneNode(true));
-    // TODO
-    this.sdfOptions = null;
 
     this.partName = null;
   }
@@ -285,29 +290,7 @@ export class FigureNodeEditor extends HTMLElement {
 
     // sdf menu
     this.sdfSelect = this.shadowRoot.getElementById("sdfSelect");
-
-    // Set up the sdfOptions property TODO
-    Object.defineProperty(this, "sdfOptions", {
-      set: function (options) {
-        this._sdfOptions = options;
-        this._updateSdfSelect();
-      },
-      enumerable: true,
-      configurable: true,
-    });
-
-    // Function to update the dropdown from options
-    this._updateSdfSelect = function () {
-      const select = this.sdfSelect;
-      select.innerHTML = "";
-      if (!this._sdfOptions) return;
-      this._sdfOptions.forEach((option) => {
-        const opt = document.createElement("option");
-        opt.value = option.value;
-        opt.textContent = option.label;
-        select.appendChild(opt);
-      });
-    };
+    // (the `sdfOptions` accessor and `_updateSdfSelect()` live on the class)
 
     // Slider listeners
     this.radiusInput.addEventListener("input", (e) => {
@@ -357,29 +340,25 @@ export class FigureNodeEditor extends HTMLElement {
     });
 
     // sync slider and input field
-    this.bindControl(
-      "radius",
-      this.radiusSlider,
-      this.radiusInput,
-    );
+    this.bindControl(this.radiusSlider, this.radiusInput, (value) => ({
+      property: "radius",
+      value,
+    }));
 
-    this.bindControl(
-      "phi",
-      this.phiSlider,
-      this.phiInput,
-    );
+    this.bindControl(this.phiSlider, this.phiInput, (value) => ({
+      property: "phi",
+      value,
+    }));
 
-    this.bindControl(
-      "theta",
-      this.thetaSlider,
-      this.thetaInput,
-    );
+    this.bindControl(this.thetaSlider, this.thetaInput, (value) => ({
+      property: "theta",
+      value,
+    }));
 
-    this.bindControl(
-      "smoothMin",
-      this.smoothMinSlider,
-      this.smoothMinInput,
-    );
+    this.bindControl(this.smoothMinSlider, this.smoothMinInput, (value) => ({
+      property: "smooth_min",
+      value,
+    }));
 
     this._render();
   }
@@ -392,25 +371,66 @@ export class FigureNodeEditor extends HTMLElement {
     }
   }
 
-  bindControl(property, slider, input) {
+  /**
+   * SDF dropdown options (`{label, value}` list) populating `#sdfSelect`.
+   * Set by the host application; reassigning rebuilds the dropdown.
+   * @param {Array<{label: string, value: number}>|null} options
+   */
+  set sdfOptions(options) {
+    this._sdfOptions = options;
+    // Guarded: the select only exists after connectedCallback() has run.
+    if (this.sdfSelect) this._updateSdfSelect();
+  }
+  /** @return {Array<{label: string, value: number}>|null} */
+  get sdfOptions() {
+    return this._sdfOptions;
+  }
+
+  /**
+   * @brief (Re)build the SDF dropdown from the current `_sdfOptions`.
+   */
+  _updateSdfSelect() {
+    const select = this.sdfSelect;
+    select.innerHTML = "";
+    if (!this._sdfOptions) return;
+    this._sdfOptions.forEach((option) => {
+      const opt = document.createElement("option");
+      opt.value = option.value;
+      opt.textContent = option.label;
+      select.appendChild(opt);
+    });
+  }
+
+  /**
+   * @brief Bind a slider+number pair and emit "value-change" events.
+   * The two-way sync (slider ⇄ input) and the final "change" normalization
+   * are identical for every control; only the emitted event `detail` differs,
+   * built by `buildDetail`.
+   * @param {HTMLInputElement} slider the range input
+   * @param {HTMLInputElement} input the number input
+   * @param {(value: number) => object} buildDetail maps the numeric value to the CustomEvent detail
+   */
+  bindControl(slider, input, buildDetail) {
+    const emit = (value) => {
+      this.dispatchEvent(
+        new CustomEvent("value-change", {
+          detail: buildDetail(value),
+          bubbles: true,
+          composed: true,
+        }),
+      );
+    };
+
     // Slider -> input
     slider.addEventListener("input", () => {
       input.value = formatFloat(slider.value);
-
-      this.emitValueChange(
-        property,
-        parseFloat(slider.value),
-      );
+      emit(parseFloat(slider.value));
     });
 
     // Input -> slider
     input.addEventListener("input", () => {
       slider.value = input.value;
-
-      this.emitValueChange(
-        property,
-        parseFloat(input.value),
-      );
+      emit(parseFloat(input.value));
     });
 
     // Keep the displayed value at the editor precision once editing ends.
@@ -418,11 +438,7 @@ export class FigureNodeEditor extends HTMLElement {
       const value = formatFloat(input.value);
       input.value = value;
       slider.value = value;
-
-      this.emitValueChange(
-        property,
-        parseFloat(value),
-      );
+      emit(parseFloat(value));
     });
   }
 
@@ -456,7 +472,7 @@ export class FigureNodeEditor extends HTMLElement {
     this.thetaSlider.value = formatFloat(theta);
     this.thetaInput.value = formatFloat(theta);
 
-    this.sdfSelect.value = sdf
+    this.sdfSelect.value = sdf; // , + this._updateSdfSelect()?
 
     this.colorInput.value = this._vec3ToHex(color);
     this.colorHexInput.value = this._vec3ToHex(color);
@@ -526,53 +542,14 @@ export class FigureNodeEditor extends HTMLElement {
       group.appendChild(slider);
       this.paramControlsEl.appendChild(group);
 
-      this.bindParamControl(def, slider, input);
+      this.bindControl(slider, input, (value) => ({
+        property: "param",
+        key: def.key,
+        index: def.index,
+        value,
+      }));
       this._paramControls.push({ def, slider, input });
     }
-  }
-
-  /**
-   * @brief Bind a dynamic SDF parameter control, emitting
-   * `{ property: "param", key, index, value }` events on input.
-   * @param {import("../lib/figure.js").SDFParamDef} def
-   * @param {HTMLInputElement} slider
-   * @param {HTMLInputElement} input
-   */
-  bindParamControl(def, slider, input) {
-    const emit = (value) => {
-      this.dispatchEvent(
-        new CustomEvent("value-change", {
-          detail: {
-            property: "param",
-            key: def.key,
-            index: def.index,
-            value: value,
-          },
-          bubbles: true,
-          composed: true,
-        }),
-      );
-    };
-
-    // Slider -> input
-    slider.addEventListener("input", () => {
-      input.value = formatFloat(slider.value);
-      emit(parseFloat(slider.value));
-    });
-
-    // Input -> slider
-    input.addEventListener("input", () => {
-      slider.value = input.value;
-      emit(parseFloat(input.value));
-    });
-
-    // Keep the displayed value at the editor precision once editing ends.
-    input.addEventListener("change", () => {
-      const value = formatFloat(input.value);
-      input.value = value;
-      slider.value = value;
-      emit(parseFloat(value));
-    });
   }
 
   setSelection(name) {
@@ -583,8 +560,7 @@ export class FigureNodeEditor extends HTMLElement {
 
   // TODO
   _render() {
-    this.itemDisplay.value = `
-    ${this.partName}`;
+    this.itemDisplay.value = this.partName;
   }
 
   // TODO

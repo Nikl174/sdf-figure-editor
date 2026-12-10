@@ -1,12 +1,12 @@
 import {
   rotatedPos,
-  sphericalToCatesianCoordinates,
+  sphericalToCartesianCoordinates,
 } from "./lib/utils.js";
 import { SDFCanvas } from "./components/SDFCanvas.js";
 import { SDFEditor } from "./components/FigureEditor.js";
 import { FigureNodeEditor } from "./components/FigureNodeEditor.js";
 import { FigureTree } from "./components/FigureTree.js";
-import { SDF_PRIMITIES, SDF_PARAM_SCHEMAS, SDFPart } from "./lib/figure.js";
+import { SDF_PRIMITIVES, SDF_PARAM_SCHEMAS, SDFPart } from "./lib/figure.js";
 import { FigureNode } from "./lib/figureGraph.js";
 import { mat3, vec3 } from "./lib/matrix.js";
 
@@ -36,8 +36,9 @@ let dragging = false;
 let rotating = false;
 
 const fig_pos = vec3.fromValues(0, 0, 0);
+// world-space base for the root node (a y↔z axis swap)
 // deno-fmt-ignore
-const identity = mat3.fromValues(
+const SCENE_BASE_MATRIX = mat3.fromValues(
       1, 0, 0,
       0, 0, 1,
       0, 1, 0,
@@ -57,7 +58,7 @@ function animate(animVars) {
     animVars.custom.set("camRotRad", 0);
     camRotRad = 0;
   }
-  animVars.camPos = sphericalToCatesianCoordinates({
+  animVars.camPos = sphericalToCartesianCoordinates({
     radius: radius,
     phi: phi,
     theta: theta,
@@ -96,7 +97,7 @@ function limitFloatPrecision(_key, value) {
  * @brief Construct an example human figure using FigureNode structure
  * @return {FigureNode} the constructed human figure
  */
-function createFigure() {
+function createHumanoid() {
   const skin = vec3.fromValues(1.0, 0.75, 0.6);
   const shirt = vec3.fromValues(0.2, 0.2, 0.25);
   const pants = vec3.fromValues(0.1, 0.1, 0.5);
@@ -106,7 +107,7 @@ function createFigure() {
     phi: 0,
     theta: 0,
   }, {
-    sdf: SDF_PRIMITIES.SDF_CAPSULE,
+    sdf: SDF_PRIMITIVES.SDF_CAPSULE,
     smooth_min: 0.05,
     color: shirt,
     extra_param: [0.29, 0.0, 0.0],
@@ -116,7 +117,7 @@ function createFigure() {
     phi: 0,
     theta: 0,
   }, {
-    sdf: SDF_PRIMITIES.SDF_CAPSULE,
+    sdf: SDF_PRIMITIVES.SDF_CAPSULE,
     smooth_min: 0.05,
     color: pants,
     extra_param: [0.3, 0.0, 0.0],
@@ -126,7 +127,7 @@ function createFigure() {
     phi: 0,
     theta: 0,
   }, {
-    sdf: SDF_PRIMITIES.SDF_SPHERE,
+    sdf: SDF_PRIMITIVES.SDF_SPHERE,
     smooth_min: 0.03,
     color: skin,
     extra_param: [0.37, 0.0, 0.0],
@@ -136,7 +137,7 @@ function createFigure() {
     phi: 0,
     theta: Math.PI / 2,
   }, {
-    sdf: SDF_PRIMITIES.SDF_CAPSULE,
+    sdf: SDF_PRIMITIVES.SDF_CAPSULE,
     smooth_min: 0.05,
     color: shirt,
     extra_param: [0.23, 0.0, 0.0],
@@ -146,7 +147,7 @@ function createFigure() {
     phi: 0,
     theta: -Math.PI / 2,
   }, {
-    sdf: SDF_PRIMITIES.SDF_CAPSULE,
+    sdf: SDF_PRIMITIVES.SDF_CAPSULE,
     smooth_min: 0.05,
     color: shirt,
     extra_param: [0.23, 0.0, 0.0],
@@ -156,7 +157,7 @@ function createFigure() {
     phi: 0,
     theta: 0,
   }, {
-    sdf: SDF_PRIMITIES.SDF_CAPSULE,
+    sdf: SDF_PRIMITIVES.SDF_CAPSULE,
     smooth_min: 0.05,
     color: skin,
     extra_param: [0.20, 0.0, 0.0],
@@ -166,7 +167,7 @@ function createFigure() {
     phi: 0,
     theta: 0,
   }, {
-    sdf: SDF_PRIMITIES.SDF_CAPSULE,
+    sdf: SDF_PRIMITIVES.SDF_CAPSULE,
     smooth_min: 0.05,
     color: skin,
     extra_param: [0.20, 0.0, 0.0],
@@ -176,7 +177,7 @@ function createFigure() {
     phi: 0,
     theta: Math.PI / 8,
   }, {
-    sdf: SDF_PRIMITIES.SDF_CAPSULE,
+    sdf: SDF_PRIMITIVES.SDF_CAPSULE,
     smooth_min: 0.05,
     color: pants,
     extra_param: [0.28, 0.0, 0.0],
@@ -186,7 +187,7 @@ function createFigure() {
     phi: 0,
     theta: -Math.PI / 8,
   }, {
-    sdf: SDF_PRIMITIES.SDF_CAPSULE,
+    sdf: SDF_PRIMITIVES.SDF_CAPSULE,
     smooth_min: 0.05,
     color: pants,
     extra_param: [0.28, 0.0, 0.0],
@@ -196,7 +197,7 @@ function createFigure() {
     phi: 0,
     theta: 0,
   }, {
-    sdf: SDF_PRIMITIES.SDF_CAPSULE,
+    sdf: SDF_PRIMITIVES.SDF_CAPSULE,
     smooth_min: 0.05,
     color: pants,
     extra_param: [0.25, 0.0, 0.0],
@@ -206,7 +207,7 @@ function createFigure() {
     phi: 0,
     theta: 0,
   }, {
-    sdf: SDF_PRIMITIES.SDF_CAPSULE,
+    sdf: SDF_PRIMITIVES.SDF_CAPSULE,
     smooth_min: 0.05,
     color: pants,
     extra_param: [0.25, 0.0, 0.0],
@@ -268,7 +269,7 @@ async function main() {
     /** @type {SDFCanvas|null} */ (document.getElementById("sdf-view"));
   const editor =
     /** @type {SDFEditor|null} */ (document.getElementById("sdf-editor"));
-  figure = createFigure();
+  figure = createHumanoid();
 
   if (!canvas || !editor) {
     throw new Error("Canvas or editor not found in document!");
@@ -466,7 +467,7 @@ async function main() {
         node.param.extra_param = (schema ?? []).map((def) => def.default);
         break;
       }
-      case "smoothMin":
+      case "smooth_min":
         node.param.smooth_min = event.detail.value;
         break;
       case "param": {
@@ -482,7 +483,7 @@ async function main() {
         console.warn("property not defined!", event.detail.property);
     }
 
-    const figure_list = figure.transformToList(fig_pos, identity);
+    const figure_list = figure.transformToList(fig_pos, SCENE_BASE_MATRIX);
     canvas.figure = convertFigureListToSDFPart(figure_list);
     editor.figureText = JSON.stringify(
       figure,
@@ -495,7 +496,7 @@ async function main() {
 
   // figure handling
   // ---------
-  const figure_list = figure.transformToList(fig_pos, identity);
+  const figure_list = figure.transformToList(fig_pos, SCENE_BASE_MATRIX);
   canvas.figure = convertFigureListToSDFPart(figure_list);
   editor.figureText = JSON.stringify(
     figure,
@@ -508,7 +509,7 @@ async function main() {
   SDFEditor.onFigureEvent(editor, (event) => {
     const figure_json = JSON.parse(event.detail.figureJson);
     const fig = FigureNode.fromJSON(figure_json);
-    const fig_list = fig.transformToList(fig_pos, identity);
+    const fig_list = fig.transformToList(fig_pos, SCENE_BASE_MATRIX);
     console.log(fig_list);
 
     canvas.figure = convertFigureListToSDFPart(fig_list);

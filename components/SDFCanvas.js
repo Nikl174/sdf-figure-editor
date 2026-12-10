@@ -1,15 +1,19 @@
-import { SDF_PRIMITIES, SDFPart, updateFigureBuffer } from "../lib/figure.js";
+import { updateFigureBuffer } from "../lib/figure.js";
 import { vec3 } from "../lib/matrix.js";
 import {
   computeRenderSize,
   getVariableLocations,
   initShaderProgram,
   initVerticeBufferRayMarching,
-  rotatedPos,
 } from "../lib/utils.js";
 // TODO import templateHTML from "./template.html" assert { type: "text" };
 
 // TODO refactor
+
+/**
+ * Type-only alias for JSDoc annotations (no runtime require).
+ * @typedef {import("../lib/figure.js").SDFPart} SDFPart
+ */
 
 /**
  * @typedef {{ camPos: vec3, lightPos: vec3, figure: SDFPart[], custom: Map<string,any> }} AnimVars
@@ -113,7 +117,6 @@ export class SDFCanvas extends HTMLElement {
   #vs_req;
   #figure;
   #animating;
-  schedule;
   #readyPromise;
   #width;
   #height;
@@ -121,29 +124,35 @@ export class SDFCanvas extends HTMLElement {
   #autoResize = true;
   #aspectRatio = 1;
   #renderScale = 1;
+  /** FPS display state (UI bookkeeping only, no external consumers) */
+  #fpsDisplay;
+  #fps = 0;
+  #frameCount = 0; // frames accumulated in the current second
+  #lastTime; // timestamp of the previous frame
+  /** Most recent custom values returned by the animate callback */
+  #customAnimValues;
+  /** Guards against scheduling overlapping render frames */
+  #schedule = false;
+
+  /**
+   * @brief Fetch the source of a (vertex or fragment) shader file as text.
+   * @param {RequestInfo} path the request to fetch
+   * @return {Promise<string>} the file content
+   */
+  async #fetchSource(path) {
+    const response = await fetch(path);
+    if (!response.ok) {
+      throw new Error(
+        `HTTP error, couldn't retrieve ${path}! Status: ${response.status}`,
+      );
+    }
+    return response.text();
+  }
 
   async initialise() {
-    //  get the fragmentShader from a glsl file
-    this.fs_src = await fetch(this.#fs_req).then((response) => {
-      if (response.ok) {
-        return response.text();
-      } else {
-        throw new Error(
-          "HTTP error, couldn't retreive frag_shader.glsl! Status: ${response.status}",
-        );
-      }
-    });
-    //  get the vertexShader from a glsl file
-    this.vs_src = await fetch(this.#vs_req).then((response) => {
-      if (response.ok) {
-        // console.log(response.text())
-        return response.text();
-      } else {
-        throw new Error(
-          "HTTP error, couldn't retreive vert_shader.glsl! Status: ${response.status}",
-        );
-      }
-    });
+    // get the fragmentShader and vertexShader from their glsl files
+    this.fs_src = await this.#fetchSource(this.#fs_req);
+    this.vs_src = await this.#fetchSource(this.#vs_req);
     // shader programm and animation loop
     this.#shader_program = initShaderProgram(
       this.#gl,
@@ -175,11 +184,11 @@ export class SDFCanvas extends HTMLElement {
 
     // FPS display TODO
     {
-      this.fpsDisplay = this.shadowRoot.getElementById("fps");
-      if (!this.fpsDisplay) throw new Error("FPS display not found!");
-      this.fps = 0;
-      this.frameCount = 0; // frames accumulated in the current second
-      this.lastTime = Date.now(); // timestamp of previous frame
+      this.#fpsDisplay = this.shadowRoot.getElementById("fps");
+      if (!this.#fpsDisplay) throw new Error("FPS display not found!");
+      this.#fps = 0;
+      this.#frameCount = 0; // frames accumulated in the current second
+      this.#lastTime = Date.now(); // timestamp of previous frame
     }
 
     // WebGL
@@ -253,7 +262,6 @@ export class SDFCanvas extends HTMLElement {
        * @type {(function(AnimVars): void) | null}
        */
       this.animateCallback = null;
-      this.schedule = false;
       this.#animating = false;
       this.#animVars = {
         camPos: SDFCanvas.CAM_POSITION,
@@ -340,9 +348,7 @@ export class SDFCanvas extends HTMLElement {
     this.canvas.style.height = `${cssHeight}px`;
 
     if (this.#gl && this.#vars_loc) {
-      this.#gl.viewport(0, 0, width, height);
-      this.#gl.uniform1i(this.#vars_loc.get("width"), width);
-      this.#gl.uniform1i(this.#vars_loc.get("height"), height);
+      this.#setViewUniforms();
     }
 
     this.dispatchEvent(
@@ -355,27 +361,18 @@ export class SDFCanvas extends HTMLElement {
     this.updateSceneRender();
   }
 
-  /** @brief Create the transparent scene, initialise used variables and */
-  #drawScene() {
-    this.#gl.clearColor(0.0, 0.0, 0.0, 0.0); // Clear to black, fully opaque
-    this.#gl.clearDepth(1.0); // Clear everything
-    this.#gl.enable(this.#gl.DEPTH_TEST); // Enable depth testing
-    this.#gl.depthFunc(this.#gl.LEQUAL); // Near things obscure far things
-    // gl.enable(gl.BLEND);
-    // gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-
-    // Clear the canvas before type="module"we start drawing on it.
-    this.#gl.clear(this.#gl.COLOR_BUFFER_BIT | this.#gl.DEPTH_BUFFER_BIT);
-    this.#gl.useProgram(this.#shader_program);
-
-    // TODO
+  /**
+   * @brief Push the current view state (position/lights/size) into the shader
+   * uniforms. Idempotent: safe to call from every render/resize path.
+   */
+  #setViewUniforms() {
     this.#gl.uniform3fv(
       this.#vars_loc.get("camPos"),
-      SDFCanvas.CAM_POSITION,
+      this.#animVars.camPos,
     ); // 3d-vector (x,y,z)
     this.#gl.uniform3fv(
       this.#vars_loc.get("lightPos"),
-      SDFCanvas.LIGHT_POSITION,
+      this.#animVars.lightPos,
     ); // 3d-vector (x,y,z)
     this.#gl.uniform1i(
       this.#vars_loc.get("width"),
@@ -386,6 +383,22 @@ export class SDFCanvas extends HTMLElement {
       this.#height,
     ); // int
     this.#gl.viewport(0, 0, this.#width, this.#height);
+  }
+
+  /** @brief Create the transparent scene, initialise used variables and */
+  #drawScene() {
+    this.#gl.clearColor(0.0, 0.0, 0.0, 0.0); // Clear to black, fully opaque
+    this.#gl.clearDepth(1.0); // Clear everything
+    this.#gl.enable(this.#gl.DEPTH_TEST); // Enable depth testing
+    this.#gl.depthFunc(this.#gl.LEQUAL); // Near things obscure far things
+    // gl.enable(gl.BLEND);
+    // gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+
+    // Clear the canvas before we start drawing on it.
+    this.#gl.clear(this.#gl.COLOR_BUFFER_BIT | this.#gl.DEPTH_BUFFER_BIT);
+    this.#gl.useProgram(this.#shader_program);
+
+    this.#setViewUniforms();
 
     this.updateSceneRender();
   }
@@ -395,16 +408,16 @@ export class SDFCanvas extends HTMLElement {
    */
   updateFps(interval) {
     const now = Date.now();
-    const delta = now - this.lastTime; // ms since last frame
-    this.frameCount++;
+    const delta = now - this.#lastTime; // ms since last frame
+    this.#frameCount++;
 
     // Update once after interval reached
     if (delta >= interval) {
-      this.fps = (this.frameCount * interval) / delta; // frames per second
-      this.fpsDisplay.textContent = `FPS: ${this.fps.toFixed(1)}`;
+      this.#fps = (this.#frameCount * interval) / delta; // frames per second
+      this.#fpsDisplay.textContent = `FPS: ${this.#fps.toFixed(1)}`;
       // Reset counters for the next interval
-      this.frameCount = 0;
-      this.lastTime = now;
+      this.#frameCount = 0;
+      this.#lastTime = now;
     }
   }
   /** @brief main animation loop function for requestAnimationFrame */
@@ -415,29 +428,25 @@ export class SDFCanvas extends HTMLElement {
       this.updateFps(SDFCanvas.FPS_INTERVAL);
       globalThis.requestAnimationFrame(this._animateStep);
     } else {
-      this.fpsDisplay.textContent = `FPS: ⏸`;
+      this.#fpsDisplay.textContent = `FPS: ⏸`;
     }
   }
   updateSceneRender() {
     if (this.animateCallback) this.animateCallback(this.#animVars);
 
     if (this.#animVars) {
-      // TODO
-      this.#gl.uniform3fv(this.#vars_loc.get("camPos"), this.#animVars.camPos);
-      this.#gl.uniform3fv(
-        this.#vars_loc.get("lightPos"),
-        this.#animVars.lightPos,
-      );
-      this.customAnimValues = this.#animVars.custom;
+      this.#setViewUniforms();
+
+      this.#customAnimValues = this.#animVars.custom;
     }
 
     // to not have to many concurrent requests, schedule them
-    if (this.schedule) return;
-    this.schedule = true;
+    if (this.#schedule) return;
+    this.#schedule = true;
 
     globalThis.requestAnimationFrame(
       () => {
-        this.schedule = false;
+        this.#schedule = false;
         const offset = 0;
         const vertexCount = 4;
         updateFigureBuffer(this.#gl, this.#shader_program, this.#figure);
@@ -465,7 +474,7 @@ export class SDFCanvas extends HTMLElement {
       this.updateSceneRender();
     }
   }
-  /** @brief return current figure constructed of SDFPart */
+  /** @return {SDFPart[]} the current figure constructed of SDFPart */
   get figure() {
     return this.#figure;
   }
@@ -475,8 +484,7 @@ export class SDFCanvas extends HTMLElement {
     this.#width = next;
     this.canvas.width = next;
     if (this.#gl && this.#vars_loc) {
-      this.#gl.uniform1i(this.#vars_loc.get("width"), next);
-      this.#gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+      this.#setViewUniforms();
       this.updateSceneRender();
     }
   }
@@ -489,8 +497,7 @@ export class SDFCanvas extends HTMLElement {
     this.#height = next;
     this.canvas.height = next;
     if (this.#gl && this.#vars_loc) {
-      this.#gl.uniform1i(this.#vars_loc.get("height"), next);
-      this.#gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+      this.#setViewUniforms();
       this.updateSceneRender();
     }
   }
