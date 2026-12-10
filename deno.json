@@ -4,5 +4,12 @@
     "strictNullChecks": true,
     "lib": ["es2020", "dom"]
   },
-  "include": ["./*.js"]
+  "include": ["main.js", "lib/", "components/"],
+  "exclude": ["old/"],
+  "lint": {
+    "exclude": ["old/", "lib/*.test.js"]
+  },
+  "test": {
+    "include": ["lib/*.test.js"]
+  }
 }
