@@ -1,26 +1,23 @@
 // Side-effect imports: evaluating these modules registers the corresponding
 // custom elements (sdf-canvas, figure-tree, figure-node-editor). main.js is
 // the sole module entry of index.html, so this is where the browser is asked
-// to load the components in the first place. The classes themselves are only
-// referenced as JSDoc types (see the @import block below).
-import "./components/SDFCanvas.js";
-import "./components/FigureNodeEditor.js";
-import "./components/FigureTree.js";
+// to load the components in the first place. The classes are imported for
+// real too, so `getElementAs` can narrow lookups via `instanceof`.
+import { FigureNodeEditor } from "./components/FigureNodeEditor.js";
+import { FigureTree } from "./components/FigureTree.js";
+import { SDFCanvas } from "./components/SDFCanvas.js";
 
 import { SDFEditor } from "./components/FigureEditor.js";
+import { CameraController } from "./lib/camera.js";
 import { SDF_PARAM_SCHEMAS, SDFPart } from "./lib/figure.js";
 import { FigureNode } from "./lib/figureGraph.js";
 import { mat3, vec3 } from "./lib/matrix.js";
-import { CameraController } from "./lib/camera.js";
-import { figureToJSON } from "./lib/utils.js";
 import { createHumanoid } from "./lib/templates.js";
+import { figureToJSON } from "./lib/utils.js";
 
 /**
- * @import { AnimVars } from "./components/SDFCanvas.js"
+ * @import { ValueChangeDetail } from "./components/FigureNodeEditor.js"
  * @import { FigureList } from "./lib/figureGraph.js"
- * @import { SDFCanvas } from "./components/SDFCanvas.js"
- * @import { FigureNodeEditor } from "./components/FigureNodeEditor.js"
- * @import { FigureTree } from "./components/FigureTree.js"
  */
 
 const fig_pos = vec3.fromValues(0, 0, 0);
@@ -32,8 +29,11 @@ const SCENE_BASE_MATRIX = mat3.fromValues(
       0, 1, 0,
     );
 
-/** @typedef {[{name: string, node: FigureNode}]} ComponentList */
-/** @type {ComponentList} */
+/**
+ * Name of the currently selected node in the figure tree, or null when nothing
+ * is selected. Used to route editor edits back to the right tree node.
+ * @type {string | null}
+ */
 let current_figure_id = null;
 
 let figure = new FigureNode();
@@ -65,11 +65,12 @@ function convertFigureListToSDFPart(list) {
 /** @brief update the visual values inside of the editor
  * @param {FigureNodeEditor} editor the node editor
  * @param {FigureNode} root root node of the figure
- * * @param {Number} name name of the new node
+ * @param {string} name name of the new node
  */
 function updateNodeEditor(editor, root, name) {
   const node = root.findNodeByName(name);
   console.log(name, node, root);
+  if (node === null) return;
   editor.setSelection(name);
   editor.setValues(node.vector, node.param.color, node.param.sdf, node.param);
   // TODO color
@@ -104,7 +105,7 @@ function setupCamera(canvas) {
     .getElementById("rotate"));
   camera.rotating = rotate_box?.checked ?? false;
   rotate_box?.addEventListener("change", (event) => {
-    camera.rotating = event.target.checked;
+    camera.rotating = (/** @type {HTMLInputElement} */ (event.target)).checked;
   });
 
   return camera;
@@ -133,7 +134,9 @@ function setupQualityAndResolution(canvas) {
 
   const syncResolutionInputs = () => {
     if (resolution_width_box) resolution_width_box.value = String(canvas.width);
-    if (resolution_height_box) resolution_height_box.value = String(canvas.height);
+    if (resolution_height_box) {
+      resolution_height_box.value = String(canvas.height);
+    }
     if (canvas.width > 0 && canvas.height > 0) {
       aspectRatio = canvas.width / canvas.height;
     }
@@ -149,15 +152,21 @@ function setupQualityAndResolution(canvas) {
   };
 
   resolution_width_box?.addEventListener("change", () => {
+    if (!resolution_width_box || !resolution_height_box) return;
     const w = resolution_width_box.valueAsNumber;
     if (!(w > 0)) return;
-    resolution_height_box.value = String(Math.max(1, Math.round(w / aspectRatio)));
+    resolution_height_box.value = String(
+      Math.max(1, Math.round(w / aspectRatio)),
+    );
     applyResolution();
   });
   resolution_height_box?.addEventListener("change", () => {
+    if (!resolution_width_box || !resolution_height_box) return;
     const h = resolution_height_box.valueAsNumber;
     if (!(h > 0)) return;
-    resolution_width_box.value = String(Math.max(1, Math.round(h * aspectRatio)));
+    resolution_width_box.value = String(
+      Math.max(1, Math.round(h * aspectRatio)),
+    );
     applyResolution();
   });
 
@@ -199,7 +208,7 @@ function setupAnimationToggle(canvas) {
     .getElementById("animate"));
   canvas.animating = animate_box?.checked ?? false;
   animate_box?.addEventListener("change", (event) => {
-    canvas.animating = event.target.checked;
+    canvas.animating = (/** @type {HTMLInputElement} */ (event.target)).checked;
   });
 }
 
@@ -225,6 +234,7 @@ function setupFigurePanel(node_editor, node_tree) {
     .getElementById("edit"));
 
   const syncVisibility = () => {
+    if (!node_editor || !node_tree || !edit_figure_box) return;
     node_editor.style.display =
       edit_figure_box.checked && current_figure_id !== null ? "block" : "none";
     node_tree.style.display = edit_figure_box.checked ? "block" : "none";
@@ -247,12 +257,14 @@ function setupTree(node_tree, figure, node_editor) {
     childrenKey: "childs",
     typeKey: "type",
   };
-  node_tree.config = config;
+  if (node_tree) node_tree.config = config;
 
   node_tree?.addEventListener("select", (event) => {
-    node_editor.setSelection(event.detail);
-    updateNodeEditor(node_editor, figure, event.detail);
-    current_figure_id = event.detail;
+    const detail = /** @type {CustomEvent} */ (event).detail;
+    if (!node_editor) return;
+    node_editor.setSelection(detail);
+    updateNodeEditor(node_editor, figure, detail);
+    current_figure_id = detail;
   });
 }
 
@@ -273,46 +285,49 @@ function setupNodeEditor(node_editor, figure, canvas, editor) {
     { label: "Round Cone", value: 3 },
     { label: "Ellipsoid", value: 4 },
   ];
-  node_editor.sdfOptions = sdf_options;
+  if (node_editor) node_editor.sdfOptions = sdf_options;
 
   // TODO TODO
-  node_editor.addEventListener("value-change", (event) => {
+  node_editor?.addEventListener("value-change", (event) => {
+    const detail = /** @type {CustomEvent<ValueChangeDetail>} */ (event).detail;
+    if (current_figure_id === null) return;
     const node = figure.findNodeByName(current_figure_id);
     if (node === null) return;
-    switch (event.detail.property) {
+    switch (detail.property) {
       case "color":
-        node.param.color = event.detail.value;
+        node.param.color = detail.value;
         break;
       case "theta":
       case "radius":
       case "phi": {
         const vec = node.vector;
-        vec[event.detail.property] = event.detail.value;
+        vec[detail.property] = detail.value;
         node.vector = vec;
         break;
       }
       case "sdf": {
-        node.param.sdf = event.detail.value;
+        node.param.sdf = detail.value;
         // Reset the SDF parameter array to the defaults of the newly
         // selected SDF type so the rendered part matches the editor sliders.
-        const schema = SDF_PARAM_SCHEMAS[Number(event.detail.value)];
+        const schema = SDF_PARAM_SCHEMAS[Number(detail.value)];
         node.param.extra_param = (schema ?? []).map((def) => def.default);
         break;
       }
       case "smooth_min":
-        node.param.smooth_min = event.detail.value;
+        node.param.smooth_min = detail.value;
         break;
       case "param": {
         // Write to the extra_param slot declared by the SDF parameter schema.
-        const index = event.detail.index;
+        const index = detail.index;
         if (!Array.isArray(node.param.extra_param)) {
           node.param.extra_param = [0, 0, 0];
         }
-        node.param.extra_param[index] = event.detail.value;
+        node.param.extra_param[index] = detail.value;
         break;
       }
       default:
-        console.warn("property not defined!", event.detail.property);
+        // @ts-ignore: maybe something happens in runtime, type above just casted for type checking
+        console.warn("property not defined!", detail.property);
     }
 
     syncFigure(figure, canvas, editor);
@@ -348,7 +363,7 @@ async function main() {
   // ---------
   syncFigure(figure, canvas, editor);
   console.log("Figure: ", editor.figureText);
-  node_tree.figure = JSON.parse(editor.figureText);
+  if (node_tree) node_tree.figure = JSON.parse(editor.figureText);
   SDFEditor.onFigureEvent(editor, (event) => {
     const figure_json = JSON.parse(event.detail.figureJson);
     const fig = FigureNode.fromJSON(figure_json);
@@ -356,7 +371,9 @@ async function main() {
     console.log(fig_list);
 
     canvas.figure = convertFigureListToSDFPart(fig_list);
-    updateNodeEditor(node_editor, figure, current_figure_id);
+    if (node_editor && current_figure_id !== null) {
+      updateNodeEditor(node_editor, figure, current_figure_id);
+    }
   });
   // ---------
 }

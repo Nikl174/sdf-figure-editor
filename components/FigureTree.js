@@ -129,34 +129,29 @@ export class FigureTree extends HTMLElement {
    */
 
   /**
-   * @typedef {Object} TreeNode
-   * @property {string} [name] - Display name of the node (key: nameKey)
-   * @property {string} [type] - Type or category of the node (key: typeKey)
-   * @property {Array<TreeNode>} [children] - Child nodes (key: childrenKey)
+   * A node in the scene graph. Arbitrary keys are allowed because they are
+   * config-driven (see {@link Config}), hence the string index signature.
+   * @typedef {{ name?: string, type?: string, children?: Array<TreeNode>, [key: string]: any }} TreeNode
    */
 
   /**
-   * @typedef {Object} SceneGraphData
-   * @property {string} [name] - Name of the root node
-   * @property {string} [type] - Type of the root node
-   * @property {Array<TreeNode>} [children] - Children of the root node
+   * Root of a scene graph. Arbitrary keys are allowed (config-driven), hence
+   * the string index signature.
+   * @typedef {{ name?: string, type?: string, children?: Array<TreeNode>, [key: string]: any }} SceneGraphData
    */
 
   /**
    * @type {SceneGraphData|null} Internal reference to the scene graph data.
-   * @private
    */
   #figure;
 
   /**
    * @type {string|null} ID of the currently selected node.
-   * @private
    */
   #selectedNodeId;
 
   /**
    * @type {Config|null} Configuration options for parsing the scene graph data.
-   * @private
    */
   #config;
 
@@ -176,6 +171,9 @@ export class FigureTree extends HTMLElement {
 
     // Attach shadow DOM
     this.attachShadow({ mode: "open" });
+    if (!this.shadowRoot) {
+      throw new Error("Could not attach ShadowDOM to FigureTree!");
+    }
 
     // Initial HTML structure
     this.shadowRoot.appendChild(template.content.cloneNode(true));
@@ -241,6 +239,7 @@ export class FigureTree extends HTMLElement {
    * @param {string} name - Name of the node to select.
    */
   selectNode(name) {
+    if (!this.#figure || !this.#config) return;
     const node = this._findNodeByName(this.#figure, name);
     if (node) {
       this.#selectedNodeId = node[this.#config.nameKey];
@@ -259,6 +258,7 @@ export class FigureTree extends HTMLElement {
    * If no figure is provided, displays a "No data" message.
    */
   _renderTree() {
+    if (!this.#treeContainer) return;
     if (!this.#figure) {
       this.#treeContainer.innerHTML = '<p style="color:#999">No data</p>';
       return;
@@ -275,21 +275,23 @@ export class FigureTree extends HTMLElement {
    * @returns {string} HTML string representing the node.
    */
   _renderTreeNode(node) {
-    const hasChildren = node[this.#config.childrenKey] &&
-      node[this.#config.childrenKey].length > 0;
-    const isSelected = node[this.#config.nameKey] === this.#selectedNodeId;
+    const config = this.#config;
+    if (!config) return "";
+    const hasChildren = node[config.childrenKey] &&
+      node[config.childrenKey].length > 0;
+    const isSelected = node[config.nameKey] === this.#selectedNodeId;
 
     const rowClass = `node-row${isSelected ? " selected" : ""}`;
     const toggleHtml = hasChildren
       ? `<span class="toggle" data-action="toggle">▼</span>`
       : `<span class="toggle" >-</span>`; // TODO
 
-    const nodeName = node[this.#config.nameKey]; // || "Unnamed";
-    const nodeType = node[this.#config.typeKey]
-      ? `<span class="node-type">(${node[this.#config.typeKey]})</span>`
+    const nodeName = node[config.nameKey]; // || "Unnamed";
+    const nodeType = node[config.typeKey]
+      ? `<span class="node-type">(${node[config.typeKey]})</span>`
       : "";
 
-    let html = `<li data-node-id="${node[this.#config.nameKey]}">
+    let html = `<li data-node-id="${node[config.nameKey]}">
       <div class="${rowClass}" data-action="select">
         ${toggleHtml}
         <span class="node-name">${this._escapeHtml(nodeName)}${nodeType}</span>
@@ -297,7 +299,7 @@ export class FigureTree extends HTMLElement {
 
     if (hasChildren) {
       html += `<ul>`;
-      for (const child of node[this.#config.childrenKey]) {
+      for (const child of node[config.childrenKey]) {
         html += this._renderTreeNode(child);
       }
       html += `</ul>`;
@@ -317,26 +319,34 @@ export class FigureTree extends HTMLElement {
    * @param {Event} event - The click event.
    */
   _onTreeClick(event) {
-    const target = event.target;
+    const target = /** @type {HTMLElement} */ (event.target);
 
     // Find the closest li element with data-node-id
-    const li = target.closest("li[data-node-id]");
+    const li = /** @type {HTMLElement | null} */ (target.closest(
+      "li[data-node-id]",
+    ));
     if (!li) return;
 
-    const nodeId = li.dataset.nodeId;
+    const nodeId = li.dataset.nodeId ?? null;
 
     // Determine action
     const action = target.dataset.action;
     if (action === "toggle") {
       // Collapse/expand: toggle a class on the parent li (or use hidden attribute)
       // We'll simply toggle the display of the child ul
-      const childUl = li.querySelector(":scope > ul");
+      const childUl = /** @type {HTMLElement | null} */ (li.querySelector(
+        ":scope > ul",
+      ));
       if (childUl) {
         const isHidden = childUl.style.display === "none";
         childUl.style.display = isHidden ? "" : "none";
         // Update the toggle icon based on expand/collapse state
-        const toggle = li.querySelector(".toggle");
-        toggle.textContent = isHidden ? "▼" : "▶";
+        const toggle = /** @type {HTMLElement | null} */ (li.querySelector(
+          ".toggle",
+        ));
+        if (toggle) {
+          toggle.textContent = isHidden ? "▼" : "▶";
+        }
       }
       return;
     }
@@ -345,7 +355,9 @@ export class FigureTree extends HTMLElement {
     if (this.#selectedNodeId === nodeId) {
       // deselect
       this.#selectedNodeId = null;
-      this.#buttonsContainer.style.display = "none";
+      if (this.#buttonsContainer) {
+        this.#buttonsContainer.style.display = "none";
+      }
     } else {
       // this.#buttonsContainer.style.display = "flex";
       this.#selectedNodeId = nodeId;
@@ -376,13 +388,15 @@ export class FigureTree extends HTMLElement {
    * @returns {TreeNode | null} The matching node, or null if not found.
    */
   _findNodeByName(node, name) {
+    const config = this.#config;
+    if (!config) return null;
     // Check if current node matches the name
-    const nameKey = this.#config.nameKey;
+    const nameKey = config.nameKey;
     if (node[nameKey] === name) {
       return node;
     }
 
-    const childrenKey = this.#config.childrenKey;
+    const childrenKey = config.childrenKey;
     if (!node[childrenKey] || !Array.isArray(node[childrenKey])) {
       return null;
     }

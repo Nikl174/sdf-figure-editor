@@ -1,81 +1,78 @@
 <!DOCTYPE html>
 <html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>SDF Figure Editor</title>
+    <link rel="stylesheet" href="styles.css">
+    <script src="main.js" type="module"></script>
+  </head>
 
-<head>
-  <meta charset="utf-8">
-  <title>SDF Figure Editor</title>
-  <link rel="stylesheet" href="styles.css">
-  <script src="main.js" type="module"></script>
+  <header>
+    <h1>SDF Figure Editor</h1>
+    <nav>
+      <button id="theme-toggle" class="switch">
+        <span class="icon sun">🔆</span>
+        <span class="icon moon">🌙</span>
+        <span class="knob"></span>
+      </button>
+    </nav>
+  </header>
 
-</head>
+  <body>
+    <div id="sdf">
+      <sdf-editor id="sdf-editor"></sdf-editor>
 
-<header>
-  <h1>SDF Figure Editor</h1>
-  <nav>
-    <button id="theme-toggle" class="switch">
-      <span class="icon sun">🔆</span>
-      <span class="icon moon">🌙</span>
-      <span class="knob"></span>
-    </button>
+      <div id="sdf-half">
+        <sdf-canvas id="sdf-view" width="500" height="500"></sdf-canvas>
 
-  </nav>
-</header>
-
-<body>
-  <div id="sdf">
-    <sdf-editor id="sdf-editor"></sdf-editor>
-
-    <div id="sdf-half">
-      <sdf-canvas id="sdf-view" width="500" height="500"></sdf-canvas>
-
-      <div id="settings">
-        <fieldset>
-          <legend>Global Settings</legend>
-          <div class="checkbox-group">
-            <select class="value-input" name="quality-preset" id="quality-preset" style="width: 110px;">
-              <option value="0.25">Low (25%)</option>
-              <option value="0.5">Medium (50%)</option>
-              <option value="0.75">High (75%)</option>
-              <option value="1" selected>Full (100%)</option>
-              <option value="custom">Custom</option>
-            </select>
-            <input class="value-input" type="number" name="quality" id="quality" min="0.1" max="2" step="0.1" value="1">
-            <label style="margin-left: 0.5rem">Quality</label>
-          </div>
-          <div class="checkbox-group">
+        <div id="settings">
+          <fieldset>
+            <legend>Global Settings</legend>
+            <div class="checkbox-group">
+              <select class="value-input" name="quality-preset"
+                id="quality-preset" style="width: 110px;">
+                <option value="0.25">Low (25%)</option>
+                <option value="0.5">Medium (50%)</option>
+                <option value="0.75">High (75%)</option>
+                <option value="1" selected>Full (100%)</option>
+                <option value="custom">Custom</option>
+              </select>
+              <input class="value-input" type="number" name="quality"
+                id="quality" min="0.1" max="2" step="0.1" value="1">
+              <label style="margin-left: 0.5rem">Quality</label>
+            </div>
+            <div class="checkbox-group">
             <input class="value-input" type="number" name="width" id="width" value="500">
             x
             <input class="value-input" type="number" name="height" id="height" value="500">
             <label style="margin-left: 0.5rem">Resolution</label>
           </div>
-          <div class="checkbox-group">
-            <input type="checkbox" name="rotate" id="rotate">
-            <label for="rotate">Rotate</label>
-          </div>
-          <div class="checkbox-group">
-            <input type="checkbox" name="animate" id="animate">
-            <label for="animate">Animating</label>
-          </div>
-          <div class="checkbox-group">
-            <input type="checkbox" name="edit" id="edit">
-            <label for="edit">Edit Figure</label>
-          </div>
-        </fieldset>
+            <div class="checkbox-group">
+              <input type="checkbox" name="rotate" id="rotate">
+              <label for="rotate">Rotate</label>
+            </div>
+            <div class="checkbox-group">
+              <input type="checkbox" name="animate" id="animate">
+              <label for="animate">Animating</label>
+            </div>
+            <div class="checkbox-group">
+              <input type="checkbox" name="edit" id="edit">
+              <label for="edit">Edit Figure</label>
+            </div>
+          </fieldset>
 
-        <div id="figure-edit">
-          <figure-tree id="node-tree"></figure-tree>
-          <figure-node-editor id="node-editor"></figure-node-editor>
+          <div id="figure-edit">
+            <figure-tree id="node-tree"></figure-tree>
+            <figure-node-editor id="node-editor"></figure-node-editor>
+          </div>
         </div>
-
       </div>
     </div>
-  </div>
-</body>
+  </body>
 
-<footer>
-  <p>
+  <footer>
+    <p>
     © 2026 Nikl174 - Source available on <a href="https://github.com/Nikl174/sdf-figure-editor">GitHub</a>
   </p>
-</footer>
-
+  </footer>
 </html>

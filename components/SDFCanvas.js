@@ -120,6 +120,7 @@ export class SDFCanvas extends HTMLElement {
   #readyPromise;
   #width;
   #height;
+  /** @type {ResizeObserver | undefined} */
   #resizeObserver;
   #autoResize = true;
   #aspectRatio = 1;
@@ -129,7 +130,8 @@ export class SDFCanvas extends HTMLElement {
   #fps = 0;
   #frameCount = 0; // frames accumulated in the current second
   #lastTime; // timestamp of the previous frame
-  /** Most recent custom values returned by the animate callback */
+  /** Most recent custom values returned by the animate callback
+   * @type {Map<string, any> | undefined} */
   #customAnimValues;
   /** Guards against scheduling overlapping render frames */
   #schedule = false;
@@ -184,8 +186,9 @@ export class SDFCanvas extends HTMLElement {
 
     // FPS display TODO
     {
-      this.#fpsDisplay = this.shadowRoot.getElementById("fps");
-      if (!this.#fpsDisplay) throw new Error("FPS display not found!");
+      const fpsDisplay = this.shadowRoot.getElementById("fps");
+      if (!fpsDisplay) throw new Error("FPS display not found!");
+      this.#fpsDisplay = fpsDisplay;
       this.#fps = 0;
       this.#frameCount = 0; // frames accumulated in the current second
       this.#lastTime = Date.now(); // timestamp of previous frame
@@ -367,19 +370,19 @@ export class SDFCanvas extends HTMLElement {
    */
   #setViewUniforms() {
     this.#gl.uniform3fv(
-      this.#vars_loc.get("camPos"),
+      this.#vars_loc?.get("camPos") ?? null,
       this.#animVars.camPos,
     ); // 3d-vector (x,y,z)
     this.#gl.uniform3fv(
-      this.#vars_loc.get("lightPos"),
+      this.#vars_loc?.get("lightPos") ?? null,
       this.#animVars.lightPos,
     ); // 3d-vector (x,y,z)
     this.#gl.uniform1i(
-      this.#vars_loc.get("width"),
+      this.#vars_loc?.get("width") ?? null,
       this.#width,
     ); // int
     this.#gl.uniform1i(
-      this.#vars_loc.get("height"),
+      this.#vars_loc?.get("height") ?? null,
       this.#height,
     ); // int
     this.#gl.viewport(0, 0, this.#width, this.#height);
@@ -449,7 +452,11 @@ export class SDFCanvas extends HTMLElement {
         this.#schedule = false;
         const offset = 0;
         const vertexCount = 4;
-        updateFigureBuffer(this.#gl, this.#shader_program, this.#figure);
+        updateFigureBuffer(
+          this.#gl,
+          this.#program,
+          this.#figure,
+        );
         this.#gl.drawArrays(this.#gl.TRIANGLE_STRIP, offset, vertexCount);
       },
     );
@@ -530,15 +537,25 @@ export class SDFCanvas extends HTMLElement {
     this.#syncCanvasSize();
   }
 
+  /** @brief update the shader uniform variable */
   /**
-   * @brief update the shader uniform variable
+   * The compiled shader program, guaranteed to exist once `initialise()` has
+   * run. Central access point: replaces the repeated `#shader_program` casts
+   * in the render/update paths.
+   * @return {WebGLProgram}
    */
+  get #program() {
+    const program = this.#shader_program;
+    if (program === null) throw new Error("Shader program not initialised!");
+    return program;
+  }
+
   #updateNumOfParts() {
     const num_of_parts_loc = this.#gl.getUniformLocation(
-      this.#shader_program,
+      this.#program,
       NUM_OF_PARTS_NAME,
     );
-    this.#gl.useProgram(this.#shader_program);
+    this.#gl.useProgram(this.#program);
     // TODO set the actual number of parts past to the shader
     this.#gl.uniform1i(
       num_of_parts_loc,
