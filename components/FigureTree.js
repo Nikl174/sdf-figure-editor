@@ -66,14 +66,15 @@ template.innerHTML = `
     }
 /* Ensure buttons are styled consistently with the current design language */
 .buttons {
-  display: none;
+  display: flex;
   flex-wrap: wrap;
   gap: 8px;
   align-items: center;
   padding: 0.5rem 0; /* Optional: Adds vertical padding inside the buttons container */
 }
 
-.buttons button {
+.buttons button,
+#newSdfSelect {
   padding: 0.5rem 1rem;
   font-family: var(--font-mono);
   font-size: 0.9em;
@@ -84,21 +85,34 @@ template.innerHTML = `
   cursor: pointer;
   transition: background-color 0.2s, border-color 0.2s;
 }
+
+#newSdfSelect {
+  -webkit-appearance: none;
+  -moz-appearance: none;
+  padding: 0.5rem 0.6rem;
+}
 #delete:hover {
   /* TODO */
   background-color: #792329;
   border-color: var(--border-hover);
 }
 
-.buttons button:hover {
+.buttons button:hover:not(:disabled),
+#newSdfSelect:hover {
   background-color: var(--bg-hover);
   border-color: var(--border-hover);
 }
 
-.buttons button:focus {
+.buttons button:focus,
+#newSdfSelect:focus {
   outline: none;
   border-color: var(--accent);
   box-shadow: 0 0 0 2px var(--accent-outline);
+}
+
+.buttons button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
   </style>
@@ -107,9 +121,10 @@ template.innerHTML = `
     <legend>Tree</legend>
     <div class="tree-panel"></div>
     <div class="buttons">
-      <button type="button">add same</button>
-      <button type="button">add below</button>
-      <button id="delete" type="button">delete</button>
+      <button id="add-child" type="button">Add child</button>
+      <select id="newSdfSelect" aria-label="New part primitive"></select>
+      <button id="duplicate" type="button">Duplicate</button>
+      <button id="delete" type="button">Delete</button>
     </div>
   </fieldset>
 `;
@@ -159,6 +174,15 @@ export class FigureTree extends HTMLElement {
   #treeContainer;
   /** @type {HTMLElement|null} Internal reference to the action buttons container. */
   #buttonsContainer;
+  /** @type {HTMLSelectElement|null} Internal reference to the primitive select of the toolbar. */
+  #newSdfSelect;
+
+  /**
+   * SDF dropdown options (`{label, value}` list) populating `#newSdfSelect`.
+   * Backing field of the `sdfOptions` accessor.
+   * @type {Array<{label: string, value: number}>|null}
+   */
+  _sdfOptions = null;
 
   /**
    * Constructor for the FigureTree component.
@@ -181,6 +205,21 @@ export class FigureTree extends HTMLElement {
     // Store references
     this.#treeContainer = this.shadowRoot.querySelector(".tree-panel");
     this.#buttonsContainer = this.shadowRoot.querySelector(".buttons");
+    this.#newSdfSelect = this.shadowRoot.querySelector("#newSdfSelect");
+
+    // Toolbar actions: dispatch a `tree-action` event, the host mutates data.
+    this.shadowRoot.querySelector("#add-child")?.addEventListener(
+      "click",
+      () => this._dispatchAction("add-child"),
+    );
+    this.shadowRoot.querySelector("#duplicate")?.addEventListener(
+      "click",
+      () => this._dispatchAction("duplicate"),
+    );
+    this.shadowRoot.querySelector("#delete")?.addEventListener(
+      "click",
+      () => this._dispatchAction("delete"),
+    );
 
     // Event delegation for tree clicks TODO?
     this.#treeContainer?.addEventListener(
@@ -224,6 +263,39 @@ export class FigureTree extends HTMLElement {
   }
 
   /**
+   * SDF dropdown options (`{label, value}` list) populating `#newSdfSelect`.
+   * Set by the host application; reassigning rebuilds the dropdown.
+   * @param {Array<{label: string, value: number}>|null} options
+   */
+  set sdfOptions(options) {
+    this._sdfOptions = options;
+    this._updateSdfSelect();
+    // The same mapping drives the node type labels, so re-render when the
+    // options change (e.g. they may arrive after the figure is set).
+    if (this.#figure) this._renderTree();
+  }
+  /** @return {Array<{label: string, value: number}>|null} */
+  get sdfOptions() {
+    return this._sdfOptions;
+  }
+
+  /**
+   * @brief (Re)build the primitive dropdown from the current `_sdfOptions`.
+   */
+  _updateSdfSelect() {
+    const select = this.#newSdfSelect;
+    if (!select) return;
+    select.innerHTML = "";
+    if (!this._sdfOptions) return;
+    for (const option of this._sdfOptions) {
+      const opt = document.createElement("option");
+      opt.value = String(option.value);
+      opt.textContent = option.label;
+      select.appendChild(opt);
+    }
+  }
+
+  /**
    * Selects a node by its name, if found.
    *
    * @param {string} name - Name of the node to select.
@@ -236,7 +308,58 @@ export class FigureTree extends HTMLElement {
       this.dispatchEvent(
         new CustomEvent("select", { detail: this.#selectedNodeId }),
       );
+      this._syncToolbar();
     }
+  }
+
+  /**
+   * Selects a node without emitting a `select` event, so a host-controlled
+   * re-render does not clobber the selection. Used to restore the selection
+   * after the figure data is replaced.
+   * @param {string|null} name - Name of the node to select (null deselects).
+   */
+  setSelected(name) {
+    this.#selectedNodeId = name ?? null;
+    this._renderTree();
+  }
+
+  /**
+   * @brief Show the toolbar only when a node is selected, and disable
+   * Duplicate/Delete while the root is selected or nothing is selected.
+   */
+  _syncToolbar() {
+    if (!this.#buttonsContainer) return;
+    const selected = this.#selectedNodeId !== null;
+    this.#buttonsContainer.style.display = selected ? "flex" : "none";
+    if (!selected) return;
+    const rootName = this.#figure?.[this.#config?.nameKey ?? "name"];
+    const isRoot = this.#selectedNodeId === rootName;
+    for (const id of ["duplicate", "delete"]) {
+      const button = /** @type {HTMLButtonElement|null} */ (this.shadowRoot
+        ?.querySelector(`#${id}`));
+      if (button) button.disabled = isRoot;
+    }
+  }
+
+  /**
+   * @brief Dispatch a `tree-action` CustomEvent asking the host to perform an
+   * authoring action on the currently selected node.
+   * @param {"add-child" | "duplicate" | "delete"} action the requested action
+   */
+  _dispatchAction(action) {
+    if (this.#selectedNodeId === null) return;
+    const select = this.#newSdfSelect;
+    this.dispatchEvent(
+      new CustomEvent("tree-action", {
+        bubbles: true,
+        composed: true,
+        detail: {
+          action,
+          name: this.#selectedNodeId,
+          sdf: select ? Number(select.value) : -1,
+        },
+      }),
+    );
   }
 
   // ----------------------------------------------------------------------
@@ -256,6 +379,8 @@ export class FigureTree extends HTMLElement {
 
     const treeHtml = this._renderTreeNode(this.#figure);
     this.#treeContainer.innerHTML = `<ul id='root'>${treeHtml}</ul>`;
+
+    this._syncToolbar();
   }
 
   /**
@@ -277,9 +402,8 @@ export class FigureTree extends HTMLElement {
       : `<span class="toggle" >-</span>`; // TODO
 
     const nodeName = node[config.nameKey]; // || "Unnamed";
-    const nodeType = node[config.typeKey]
-      ? `<span class="node-type">(${node[config.typeKey]})</span>`
-      : "";
+    const type = this._nodeType(node);
+    const nodeType = type ? `<span class="node-type">(${type})</span>` : "";
 
     let html = `<li data-node-id="${node[config.nameKey]}">
       <div class="${rowClass}" data-action="select">
@@ -345,11 +469,7 @@ export class FigureTree extends HTMLElement {
     if (this.#selectedNodeId === nodeId) {
       // deselect
       this.#selectedNodeId = null;
-      if (this.#buttonsContainer) {
-        this.#buttonsContainer.style.display = "none";
-      }
     } else {
-      // this.#buttonsContainer.style.display = "flex";
       this.#selectedNodeId = nodeId;
     }
     this.dispatchEvent(
@@ -361,6 +481,28 @@ export class FigureTree extends HTMLElement {
   // ----------------------------------------------------------------------
   // Helper methods
   // ----------------------------------------------------------------------
+
+  /**
+   * @brief Resolve the display type of a node from its own data. Prefers an
+   * explicit type field (config `typeKey`) but otherwise derives the primitive
+   * label from `param.sdf` via the `sdfOptions` mapping, so the label survives
+   * any figure update. The id is coerced to a number because the node editor
+   * emits the select value as a string.
+   * @param {TreeNode} node the node to label
+   * @return {string|null} the display type, or null when unknown
+   */
+  _nodeType(node) {
+    const config = this.#config;
+    const explicit = config ? node[config.typeKey] : undefined;
+    if (typeof explicit === "string" && explicit !== "") return explicit;
+
+    const sdf = node.param?.sdf;
+    if (sdf === undefined || sdf === null || sdf === "") return null;
+    const value = Number(sdf);
+    if (!Number.isFinite(value)) return null;
+    return this._sdfOptions?.find((option) => option.value === value)?.label ??
+      null;
+  }
 
   /**
    * Recursively searches the tree for a node with the specified name.

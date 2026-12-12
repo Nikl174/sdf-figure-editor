@@ -11,9 +11,10 @@ const FLOAT_FACTOR = 10 ** FLOAT_DIGITS;
  * targets and thereby the type of `value`.
  * @typedef {{ property: "color", value: vec3 } |
  *   { property: "name", value: string } |
- *   { property: "radius" | "phi" | "theta" | "smooth_min", value: number } |
+ *   { property: "radius" | "phi" | "theta" | "smooth_min" | "attachment", value: number } |
  *   { property: "sdf", value: string } |
- *   { property: "param", key: string, index: number, value: number } } ValueChangeDetail
+ *   { property: "param", key: string, index: number, value: number } |
+ *   { property: "direction", phi: number, theta: number } } ValueChangeDetail
  */
 
 /**
@@ -24,6 +25,21 @@ const FLOAT_FACTOR = 10 ** FLOAT_DIGITS;
 const DEFAULT_SMOOTH_MIN = 0.05;
 // Shared step used by the dynamically generated SDF parameter sliders.
 const PARAM_STEP = 0.01;
+
+/**
+ * Direction presets for the "Direction" buttons. Spherical convention
+ * `x = r·sinθ·cosφ`, `y = r·sinθ·sinφ`, `z = r·cosθ`, so each preset points
+ * the part along the named axis.
+ * @type {Array<{label: string, phi: number, theta: number}>}
+ */
+const DIRECTION_PRESETS = [
+  { label: "+X", phi: 0, theta: Math.PI / 2 },
+  { label: "-X", phi: Math.PI, theta: Math.PI / 2 },
+  { label: "+Y", phi: Math.PI / 2, theta: Math.PI / 2 },
+  { label: "-Y", phi: -Math.PI / 2, theta: Math.PI / 2 },
+  { label: "+Z", phi: 0, theta: 0 },
+  { label: "-Z", phi: 0, theta: Math.PI },
+];
 
 /**
  * Round a numeric value to the display precision used by the editor.
@@ -159,6 +175,30 @@ template.innerHTML = `
     cursor: pointer;
     background: #0f0;
   }
+
+  #directionButtons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  #directionButtons button {
+    flex: 1 1 30%;
+    padding: 6px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85em;
+    color: var(--text-main);
+    background-color: var(--bg-subtle);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    cursor: pointer;
+    transition: background-color 0.2s, border-color 0.2s;
+  }
+
+  #directionButtons button:hover {
+    background-color: var(--bg-hover);
+    border-color: var(--border-hover);
+  }
 </style>
 
 <datalist id="piTicks">
@@ -232,6 +272,23 @@ template.innerHTML = `
     <input type="range" id="thetaSlider" min="-3.14" max="3.14" step="0.01" list="piTicks">
   </div>
 
+  <!-- Direction presets -->
+  <div class="slider-group">
+    <div class="slider-header">
+      <label>Direction</label>
+    </div>
+    <div id="directionButtons" class="direction-buttons"></div>
+  </div>
+
+  <!-- Attachment -->
+  <div class="slider-group">
+    <div class="slider-header">
+      <label for="attachmentSlider">Attachment</label>
+      <input class="value-input" type="number" id="attachmentInput" min="0" max="2" step="0.05">
+    </div>
+    <input type="range" id="attachmentSlider" min="0" max="2" step="0.05">
+  </div>
+
   <!-- Color -->
   <div class="slider-group">
     <div class="slider-header">
@@ -296,6 +353,10 @@ export class FigureNodeEditor extends HTMLElement {
       .querySelector("#thetaSlider"));
     this.thetaInput = /** @type {HTMLInputElement} */ (this.shadowRoot
       .querySelector("#thetaInput"));
+    this.attachmentSlider = /** @type {HTMLInputElement} */ (this.shadowRoot
+      .querySelector("#attachmentSlider"));
+    this.attachmentInput = /** @type {HTMLInputElement} */ (this.shadowRoot
+      .querySelector("#attachmentInput"));
     this.colorInput = /** @type {HTMLInputElement} */ (this.shadowRoot
       .getElementById("colorInput"));
     this.colorHexInput = /** @type {HTMLInputElement} */ (this.shadowRoot
@@ -385,10 +446,17 @@ export class FigureNodeEditor extends HTMLElement {
       value,
     }));
 
+    this.bindControl(this.attachmentSlider, this.attachmentInput, (value) => ({
+      property: "attachment",
+      value,
+    }));
+
     this.bindControl(this.smoothMinSlider, this.smoothMinInput, (value) => ({
       property: "smooth_min",
       value,
     }));
+
+    this._buildDirectionButtons();
 
     this._render();
   }
@@ -475,6 +543,47 @@ export class FigureNodeEditor extends HTMLElement {
   }
 
   /**
+   * @brief Render the six axis-direction buttons into `#directionButtons`.
+   * Each click applies the preset direction via {@link FigureNodeEditor#applyDirection}.
+   */
+  _buildDirectionButtons() {
+    const container = this.shadowRoot?.querySelector("#directionButtons");
+    if (!container) return;
+    for (const preset of DIRECTION_PRESETS) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = preset.label;
+      button.setAttribute("aria-label", `Point part towards ${preset.label}`);
+      button.addEventListener("click", () => {
+        this.applyDirection(preset.phi, preset.theta);
+      });
+      container.appendChild(button);
+    }
+  }
+
+  /**
+   * @brief Point the part along the axis defined by (`phi`, `theta`): update
+   * this component's own phi/theta controls and emit ONE `value-change` event
+   * the host applies to the node's vector.
+   * @param {number} phi the new phi angle (radians)
+   * @param {number} theta the new theta angle (radians)
+   */
+  applyDirection(phi, theta) {
+    this.phiSlider.value = formatFloat(phi);
+    this.phiInput.value = formatFloat(phi);
+    this.thetaSlider.value = formatFloat(theta);
+    this.thetaInput.value = formatFloat(theta);
+
+    this.dispatchEvent(
+      new CustomEvent("value-change", {
+        detail: { property: "direction", phi, theta },
+        bubbles: true,
+        composed: true,
+      }),
+    );
+  }
+
+  /**
    * @param {string} property the changed node property
    * @param {number | vec3 | string} value the new value of the property
    */
@@ -499,8 +608,9 @@ export class FigureNodeEditor extends HTMLElement {
    * @param {number} sdf selected SDF primitive
    * @param {{smooth_min?: number, extra_param?: number[]}} [param] the
    *   SDF parameter object of the node used to populate the dynamic controls
+   * @param {number} [attachment] the node's attachment ratio along its parent
    */
-  setValues({ radius, phi, theta }, color, sdf, param) {
+  setValues({ radius, phi, theta }, color, sdf, param, attachment = 1) {
     this.radiusSlider.value = formatFloat(radius);
     this.radiusInput.value = formatFloat(radius);
 
@@ -509,6 +619,9 @@ export class FigureNodeEditor extends HTMLElement {
 
     this.thetaSlider.value = formatFloat(theta);
     this.thetaInput.value = formatFloat(theta);
+
+    this.attachmentSlider.value = formatFloat(attachment);
+    this.attachmentInput.value = formatFloat(attachment);
 
     this.sdfSelect.value = String(sdf); // , + this._updateSdfSelect()?
 
