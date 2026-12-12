@@ -104,17 +104,28 @@ float sdBendCapsule(vec3 p, vec3 a, vec3 b, float r, float k) {
   return sdCapsule(q, a, b, r);
 }
 
-float sdRoundCone(vec3 p, float r1, float r2, float h) {
-  float b = (r1 - r2) / h;
-  float a = sqrt(1.0 - b * b);
+float sdRoundCone(vec3 p, vec3 a, vec3 b, float r1, float r2) {
+  // Degenerate segment (a == b): collapse to a sphere at `a` to avoid
+  // dividing by zero in the formula below.
+  vec3 ba = b - a;
+  float l2 = dot(ba, ba);
+  if (l2 < epsPos * epsPos) return length(p - a) - max(r1, r2);
 
-  vec2 q = vec2(length(p.xz), p.y);
-  float k = dot(q, vec2(-b, a));
-  if (k < 0.0)
-    return length(q) - r1;
-  if (k > a * h)
-    return length(q - vec2(0.0, h)) - r2;
-  return dot(q, vec2(a, b)) - r1;
+  float rr = r1 - r2;
+  float a2 = l2 - rr * rr;
+  float il2 = 1.0 / l2;
+  vec3 pa = p - a;
+  float y = dot(pa, ba);
+  float z = y - l2;
+  float x2 = dot(pa * l2 - ba * y, pa * l2 - ba * y);
+  float y2 = y * y * l2;
+  float z2 = z * z * l2;
+
+  // single square root
+  float k = sign(rr) * rr * rr * x2;
+  if (sign(z) * a2 * z2 > k) return sqrt(x2 + z2) * il2 - r2;
+  if (sign(y) * a2 * y2 < k) return sqrt(x2 + y2) * il2 - r1;
+  return (sqrt(x2 * a2 * il2) + y * rr) * il2 - r1;
 }
 
 float sdEllipsoid(vec3 p, vec3 r) {
@@ -157,15 +168,18 @@ vec4 calcSDFForFigurePart(vec3 point, FigurePart part) {
     }
     ;
     break;
-    // case (SDF_ELLIPSOID): {
-    //                        return sdEllipsoid(point - part.start_point,
-    //                                   part.extra_param[0]);
-    //
-    // }; break;
+    case (SDF_ELLIPSOID):
+    {
+      dist = sdEllipsoid(point - part.start_point,
+          vec3(part.extra_param[0], part.extra_param[1],
+              part.extra_param[2]));
+    }
+    ;
+    break;
     case (SDF_ROUND_CONE):
     {
-      dist = sdRoundCone(point - part.start_point, part.extra_param[0],
-          part.extra_param[1], part.extra_param[2]);
+      dist = sdRoundCone(point, part.start_point, part.end_point,
+          part.extra_param[0], part.extra_param[1]);
     }
     ;
     break;
