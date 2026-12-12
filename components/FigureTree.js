@@ -224,16 +224,6 @@ export class FigureTree extends HTMLElement {
   }
 
   /**
-   * Returns a deep clone of the current scene graph data.
-   * TODO needed?
-   *
-   * @returns {SceneGraphData|null} A deep clone of the figure data.
-   */
-  getData() {
-    return structuredClone(this.#figure);
-  }
-
-  /**
    * Selects a node by its name, if found.
    *
    * @param {string} name - Name of the node to select.
@@ -367,14 +357,6 @@ export class FigureTree extends HTMLElement {
     );
     this._renderTree();
   }
-
-  /**
-   * Handles click events on the add below button.
-   * Not yet wired to any button (dead handler, kept by choice).
-   *
-   * @param {Event} _event - The click event.
-   */
-  _onTreeChange(_event) {}
 
   // ----------------------------------------------------------------------
   // Helper methods
