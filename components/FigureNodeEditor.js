@@ -10,6 +10,7 @@ const FLOAT_FACTOR = 10 ** FLOAT_DIGITS;
  * `property` is the discriminant: it selects which node field the edit
  * targets and thereby the type of `value`.
  * @typedef {{ property: "color", value: vec3 } |
+ *   { property: "name", value: string } |
  *   { property: "radius" | "phi" | "theta" | "smooth_min", value: number } |
  *   { property: "sdf", value: string } |
  *   { property: "param", key: string, index: number, value: number } } ValueChangeDetail
@@ -328,6 +329,12 @@ export class FigureNodeEditor extends HTMLElement {
       this.emitValueChange("theta", parseFloat(this.thetaInput.value));
     });
 
+    // Node name (applied when the field is committed via Enter or blur;
+    // uniqueness is resolved by the host application).
+    this.itemDisplay.addEventListener("change", () => {
+      this.emitValueChange("name", this.itemDisplay.value);
+    });
+
     // color listeners
     this.colorInput.addEventListener("input", () => {
       this.emitValueChange("color", this._hexToVec3(this.colorInput.value));
@@ -469,7 +476,7 @@ export class FigureNodeEditor extends HTMLElement {
 
   /**
    * @param {string} property the changed node property
-   * @param {number | vec3} value the new value of the property
+   * @param {number | vec3 | string} value the new value of the property
    */
   emitValueChange(property, value) {
     // Emit event

@@ -13,7 +13,7 @@ import { SDFCanvas } from "./components/SDFCanvas.js";
 import { SDFEditor } from "./components/FigureEditor.js";
 import { CameraController } from "./lib/camera.js";
 import { SDF_PARAM_SCHEMAS, SDFPart } from "./lib/figure.js";
-import { FigureNode } from "./lib/figureGraph.js";
+import { resolveUniqueName, FigureNode } from "./lib/figureGraph.js";
 import { mat3, vec3 } from "./lib/matrix.js";
 import { createHumanoid } from "./lib/templates.js";
 import { figureToJSON } from "./lib/utils.js";
@@ -278,8 +278,9 @@ function setupTree(node_tree, figure, node_editor) {
  * @param {FigureNode} figure the root of the figure tree
  * @param {SDFCanvas} canvas the sdf-canvas element
  * @param {SDFEditor} editor the JSON editor element
+ * @param {FigureTree|null} node_tree the tree element (refreshed on renames)
  */
-function setupNodeEditor(node_editor, figure, canvas, editor) {
+function setupNodeEditor(node_editor, figure, canvas, editor, node_tree) {
   const sdf_options = [
     { label: "None", value: -1 },
     { label: "Sphere", value: 0 },
@@ -300,6 +301,25 @@ function setupNodeEditor(node_editor, figure, canvas, editor) {
       case "color":
         node.param.color = detail.value;
         break;
+      case "name": {
+        // Names are the selection id used by tree and editor, so they must
+        // be unique within the whole tree. The host resolves a guaranteed
+        // unique name centrally (lib/figure.js) before applying it.
+        const next = resolveUniqueName(figure, detail.value, node);
+        if (next !== node.name) {
+          node.name = next;
+          current_figure_id = next;
+        }
+        // Always resync the tree and editor: when the resolved name equals
+        // the current one (e.g. the preferred name is taken and resolves back
+        // to the existing suffix), the field must still snap back to the
+        // effective name instead of keeping the stale typed text.
+        if (node_tree) {
+          node_tree.figure = JSON.parse(figureToJSON(figure));
+          node_tree.selectNode(next);
+        }
+        break;
+      }
       case "theta":
       case "radius":
       case "phi": {
@@ -360,7 +380,7 @@ async function main() {
   setupThemeToggle();
   setupFigurePanel(node_editor, node_tree);
   setupTree(node_tree, figure, node_editor);
-  setupNodeEditor(node_editor, figure, canvas, editor);
+  setupNodeEditor(node_editor, figure, canvas, editor, node_tree);
 
   // figure handling
   // ---------
