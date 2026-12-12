@@ -157,7 +157,7 @@ export class SDFEditor extends HTMLElement {
     );
   }
   set figureText(value) {
-    this.#textArea.innerHTML = value;
+    this.#textArea.value = value;
   }
   get figureText() {
     return this.#textArea.value;

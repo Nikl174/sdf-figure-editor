@@ -130,9 +130,6 @@ export class SDFCanvas extends HTMLElement {
   #fps = 0;
   #frameCount = 0; // frames accumulated in the current second
   #lastTime; // timestamp of the previous frame
-  /** Most recent custom values returned by the animate callback
-   * @type {Map<string, any> | undefined} */
-  #customAnimValues;
   /** Reusable uniform buffer for the figure data, created once in `initialise()`.
    * @type {WebGLBuffer | null} */
   #figureBuffer = null;
@@ -446,10 +443,7 @@ export class SDFCanvas extends HTMLElement {
 
     if (this.#animVars) {
       this.#setViewUniforms();
-
-      this.#customAnimValues = this.#animVars.custom;
     }
-
     // to not have to many concurrent requests, schedule them
     if (this.#schedule) return;
     this.#schedule = true;

@@ -3,8 +3,11 @@
 // the sole module entry of index.html, so this is where the browser is asked
 // to load the components in the first place. The classes are imported for
 // real too, so `getElementAs` can narrow lookups via `instanceof`.
+// deno-lint-ignore no-unused-vars
 import { FigureNodeEditor } from "./components/FigureNodeEditor.js";
+// deno-lint-ignore no-unused-vars
 import { FigureTree } from "./components/FigureTree.js";
+// deno-lint-ignore no-unused-vars
 import { SDFCanvas } from "./components/SDFCanvas.js";
 
 import { SDFEditor } from "./components/FigureEditor.js";
