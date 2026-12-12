@@ -133,6 +133,9 @@ export class SDFCanvas extends HTMLElement {
   /** Most recent custom values returned by the animate callback
    * @type {Map<string, any> | undefined} */
   #customAnimValues;
+  /** Reusable uniform buffer for the figure data, created once in `initialise()`.
+   * @type {WebGLBuffer | null} */
+  #figureBuffer = null;
   /** Guards against scheduling overlapping render frames */
   #schedule = false;
 
@@ -171,7 +174,11 @@ export class SDFCanvas extends HTMLElement {
       "height",
     ]);
 
-    updateFigureBuffer(this.#gl, this.#shader_program, this.#figure);
+    this.#figureBuffer = updateFigureBuffer(
+      this.#gl,
+      this.#shader_program,
+      this.#figure,
+    );
   }
 
   /** @brief Initialise basic variables and structures necessary for it to work */
@@ -456,6 +463,7 @@ export class SDFCanvas extends HTMLElement {
           this.#gl,
           this.#program,
           this.#figure,
+          this.#figureBuffer,
         );
         this.#gl.drawArrays(this.#gl.TRIANGLE_STRIP, offset, vertexCount);
       },
