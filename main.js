@@ -13,7 +13,7 @@ import { SDFCanvas } from "./components/SDFCanvas.js";
 import { SDFEditor } from "./components/FigureEditor.js";
 import { CameraController } from "./lib/camera.js";
 import { SDF_PARAM_SCHEMAS, SDFPart } from "./lib/figure.js";
-import { FigureNode, resolveUniqueName } from "./lib/figureGraph.js";
+import { FigureNode } from "./lib/figureGraph.js";
 import { mat3, vec3 } from "./lib/matrix.js";
 import { createHumanoid } from "./lib/templates.js";
 import { figureToJSON } from "./lib/utils.js";
@@ -351,8 +351,8 @@ function setupNodeEditor(node_editor, figure, canvas, editor, node_tree) {
       case "name": {
         // Names are the selection id used by tree and editor, so they must
         // be unique within the whole tree. The host resolves a guaranteed
-        // unique name centrally (lib/figure.js) before applying it.
-        const next = resolveUniqueName(figure, detail.value, node);
+        // unique name centrally (lib/figureGraph.js) before applying it.
+        const next = figure.uniqueName(detail.value, node);
         if (next !== node.name) {
           node.name = next;
           current_figure_id = next;
