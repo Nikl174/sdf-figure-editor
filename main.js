@@ -12,7 +12,12 @@ import { SDFCanvas } from "./components/SDFCanvas.js";
 
 import { SDFEditor } from "./components/FigureEditor.js";
 import { CameraController } from "./lib/camera.js";
-import { getSDFParamSchema, SDF_PRIMITIVES, SDFPart } from "./lib/figure.js";
+import {
+  getSDFParamSchema,
+  SDF_PRIMITIVES,
+  SDFPart,
+  updateFigureBuffer,
+} from "./lib/figure.js";
 import { FigureNode } from "./lib/figureGraph.js";
 import { mat3, vec3 } from "./lib/matrix.js";
 import { createHumanoid } from "./lib/templates.js";
@@ -513,6 +518,9 @@ async function main() {
   if (!canvas || !editor) {
     throw new Error("Canvas or editor not found in document!");
   }
+  // Connect the rendering and model domains here: the canvas stays generic and
+  // receives the model-owned serializer/uploader as an injected delegate.
+  canvas.figureUploader = updateFigureBuffer;
   await canvas.whenReady();
 
   setupCamera(canvas);

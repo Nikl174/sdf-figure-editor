@@ -1,4 +1,3 @@
-import { updateFigureBuffer } from "../lib/figure.js";
 import { vec3 } from "../lib/matrix.js";
 import {
   computeRenderSize,
@@ -13,6 +12,14 @@ import {
 /**
  * Type-only alias for JSDoc annotations (no runtime require).
  * @typedef {import("../lib/figure.js").SDFPart} SDFPart
+ */
+
+/**
+ * Host-injected delegate that serializes the figure parts and uploads them to
+ * the shader's uniform buffer (see `updateFigureBuffer` in `lib/figure.js`).
+ * Injecting it keeps the canvas free of a runtime dependency on the data
+ * model: the host (main.js) is the only place that connects the two domains.
+ * @typedef {(gl: WebGL2RenderingContext, program: WebGLProgram, parts: SDFPart[], buffer: WebGLBuffer | null) => WebGLBuffer | null} FigureUploader
  */
 
 /**
@@ -139,9 +146,13 @@ export class SDFCanvas extends HTMLElement {
   #fps = 0;
   #frameCount = 0; // frames accumulated in the current second
   #lastTime; // timestamp of the previous frame
-  /** Reusable uniform buffer for the figure data, created once in `initialise()`.
+  /** Reusable uniform buffer for the figure data, created on first upload.
    * @type {WebGLBuffer | null} */
   #figureBuffer = null;
+  /** Injected figure uploader (see {@link FigureUploader}); null until the
+   * host wires the model domain in.
+   * @type {FigureUploader | null} */
+  #figureUploader = null;
   /** Guards against scheduling overlapping render frames */
   #schedule = false;
 
@@ -180,11 +191,8 @@ export class SDFCanvas extends HTMLElement {
       "height",
     ]);
 
-    this.#figureBuffer = updateFigureBuffer(
-      this.#gl,
-      this.#shader_program,
-      this.#figure,
-    );
+    // The figure buffer is uploaded by the injected uploader on the first
+    // render (see `figureUploader`), so the canvas needs no model import here.
   }
 
   /** @brief Initialise basic variables and structures necessary for it to work */
@@ -388,12 +396,14 @@ export class SDFCanvas extends HTMLElement {
         this.#schedule = false;
         const offset = 0;
         const vertexCount = 4;
-        updateFigureBuffer(
-          this.#gl,
-          this.#program,
-          this.#figure,
-          this.#figureBuffer,
-        );
+        if (this.#figureUploader) {
+          this.#figureBuffer = this.#figureUploader(
+            this.#gl,
+            this.#program,
+            this.#figure,
+            this.#figureBuffer,
+          );
+        }
         this.#gl.drawArrays(this.#gl.TRIANGLE_STRIP, offset, vertexCount);
       },
     );
@@ -421,6 +431,20 @@ export class SDFCanvas extends HTMLElement {
   /** @return {SDFPart[]} the current figure constructed of SDFPart */
   get figure() {
     return this.#figure;
+  }
+  /**
+   * Set the host-provided uploader that serializes the current figure parts
+   * and uploads them to the shader uniform buffer. Wired once by `main.js`
+   * (from `lib/figure.js`), keeping the rendering domain independent of the
+   * data model.
+   * @param {FigureUploader} value
+   */
+  set figureUploader(value) {
+    this.#figureUploader = value;
+  }
+  /** @return {FigureUploader | null} the injected figure uploader */
+  get figureUploader() {
+    return this.#figureUploader;
   }
   set width(value) {
     const next = Math.max(1, Math.round(Number(value) || 0));
