@@ -82,14 +82,16 @@ deno test                              # full suite after any change
    - `FigureTree.js`: Hierarchical scene graph view
    - `FigureNodeEditor.js`: Node property inspector (radius, phi, theta, color,
      SDF type)
-   - `SDFEditor.js`: Raw JSON editor with bidirectional state sync
+   - `FigureEditor.js` (class `SDFEditor`, element `sdf-editor`): Raw JSON
+     editor with bidirectional state sync
 
 ### State Management
 
 - **Single Source of Truth**: `FigureNode` tree (`lib/figureGraph.js`)
 - **Selection → Editor** (`main.js`): Syncs selected node to property inspector
 - **Editor Updates** → Tree: Changes trigger scene refresh & buffer upload via
-  `updateFigure()`
+  `syncFigure()` in `main.js` (`transformToList` → `convertFigureListToSDFPart`
+  → `canvas.figure`, then `SDFCanvas` calls `updateFigureBuffer()`)
 - **Buffer Upload**: Flattened data serialized to `Float32Array`, uploaded via
   `updateFigureBuffer()`
 
@@ -98,7 +100,7 @@ deno test                              # full suite after any change
 - `SDFEditor` JSON edits parse → create `FigureNode` from JSON → tree update →
   render
 - Tree selection events → update `FigureNodeEditor` values & current figure ID
-- Editor value changes → mutate `FigureNode` properties → call `updateFigure()`
+- Editor value changes → mutate `FigureNode` properties → call `syncFigure()`
   pipeline
 
 ## Repository Map
@@ -109,8 +111,7 @@ Minimal orientation — the rest is discoverable from the code:
   side-effect imports register the custom elements and `main()` wires everything
   (camera, settings, tree, editor).
 - **`lib/`** is framework code (no DOM); **`components/`** holds the WebGL
-  canvas + UI custom elements, and the fragment shaders live in
-  `components/*.glsl`.
+  canvas + UI custom elements, and the GLSL shaders live in `components/*.glsl`.
 - The **SDF data contract** lives in `lib/figure.js` (`SDFPart`,
   `SDF_PART_LAYOUT`, `SDF_PRIMITIVES`, `SDF_PARAM_SCHEMAS`, `getSDFParamSchema`
   — the schema drives the dynamic per-SDF sliders in the node editor).
@@ -130,8 +131,16 @@ Deno type-checks all `.js` via JSDoc annotations:
   editor dispatches a discriminated union `ValueChangeDetail` (discriminate on
   `property`); the tree dispatches the selected node name (`string | null`).
   Read their `detail` through a typed helper, not opaque casts at call sites.
+- **All rendering logic is in the fragment shader** (`s_frag.glsl`);
+  `s_vert.glsl` is a trivial pass-through.
 - **`SphereCoordinates`** = `{ radius, theta, phi }` (in `lib/utils.js`);
   spherical↔cartesian helpers live next to it.
-- **Only fragment shaders are used** for rendering.
+- **Node JSON schema**: `{ name, vector: {radius, phi, theta}, param:
+  {sdf, color, smooth_min, extra_param}, childs: [] }` — note the `childs`
+  key (not `children`); `main.js` configures the tree with
+  `childrenKey: "childs"`.
+- **Figure JSON rounds all floats** to 4 decimals via `figureToJSON` /
+  `limitFloatPrecision` (`lib/utils.js`); don't expect exact float round-trips
+  in parsed JSON.
 - **Tests run individually per file**; never bundle test files with production
   output. `deno test` (no args) runs the complete suite.

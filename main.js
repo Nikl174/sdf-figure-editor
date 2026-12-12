@@ -13,7 +13,7 @@ import { SDFCanvas } from "./components/SDFCanvas.js";
 import { SDFEditor } from "./components/FigureEditor.js";
 import { CameraController } from "./lib/camera.js";
 import { SDF_PARAM_SCHEMAS, SDFPart } from "./lib/figure.js";
-import { resolveUniqueName, FigureNode } from "./lib/figureGraph.js";
+import { FigureNode, resolveUniqueName } from "./lib/figureGraph.js";
 import { mat3, vec3 } from "./lib/matrix.js";
 import { createHumanoid } from "./lib/templates.js";
 import { figureToJSON } from "./lib/utils.js";
