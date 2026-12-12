@@ -59,8 +59,16 @@ template.innerHTML = `
 
   canvas {
     display: block;
-    max-width: 100%;
-    max-height: 100%;
+    /* Always fill the view; the drawing buffer (width/height attrs) is the
+       resolution setting, so a low resolution renders pixelated instead of
+       shrinking the element. object-fit keeps the buffer's aspect ratio
+       (letterboxed + centered), so the image is never distorted, and
+       image-rendering keeps a low resolution crisply pixelated on upscale. */
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    object-position: center;
+    image-rendering: pixelated;
     box-shadow: 0 0 20px rgba(0, 0, 0, 0.3);
   }
 
@@ -120,11 +128,12 @@ export class SDFCanvas extends HTMLElement {
   #readyPromise;
   #width;
   #height;
-  /** @type {ResizeObserver | undefined} */
-  #resizeObserver;
-  #autoResize = true;
-  #aspectRatio = 1;
   #renderScale = 1;
+  /** Target resolution (in pixels) before the quality (render scale) is
+   * applied; the actual buffer is this multiplied by {@link #renderScale}.
+   * 0 until the host application applies a resolution. */
+  #targetWidth = 0;
+  #targetHeight = 0;
   /** FPS display state (UI bookkeeping only, no external consumers) */
   #fpsDisplay;
   #fps = 0;
@@ -222,7 +231,6 @@ export class SDFCanvas extends HTMLElement {
       }
       this.#width = width;
       this.#height = height;
-      this.#aspectRatio = width > 0 && height > 0 ? width / height : 1;
 
       this.canvas =
         /** @type {HTMLCanvasElement | null} */ (this.shadowRoot.getElementById(
@@ -291,81 +299,8 @@ export class SDFCanvas extends HTMLElement {
    */
   async connectedCallback() {
     await this.#readyPromise;
-    this.#setupResizeObserver();
-    this.#syncCanvasSize();
     this.#drawScene();
     if (this.animating) this._animateStep();
-  }
-
-  disconnectedCallback() {
-    this.#resizeObserver?.disconnect();
-    this.#resizeObserver = undefined;
-  }
-
-  #setupResizeObserver() {
-    if (this.#resizeObserver || !this.#autoResize) return;
-
-    const target = this.canvas.parentElement ?? this.canvas;
-    this.#resizeObserver = new ResizeObserver(() => {
-      this.#syncCanvasSize();
-    });
-    this.#resizeObserver.observe(target);
-  }
-
-  /**
-   * Resize the drawing buffer to match the displayed canvas size.
-   * Keeps the rendered image aligned with the canvas element.
-   */
-  #syncCanvasSize() {
-    if (!this.#autoResize) return;
-    const container = this.canvas.parentElement ?? this.canvas;
-    const rect = container.getBoundingClientRect();
-    const dpr = globalThis.devicePixelRatio || 1;
-
-    // Fit a fixed aspect ratio inside the available container.
-    let cssWidth = rect.width;
-    let cssHeight = rect.height;
-    if (cssWidth <= 0 || cssHeight <= 0) return;
-    const aspect = this.#aspectRatio || 1;
-    if (cssWidth / cssHeight > aspect) {
-      cssWidth = cssHeight * aspect;
-    } else {
-      cssHeight = cssWidth / aspect;
-    }
-
-    const { width, height } = computeRenderSize(
-      cssWidth,
-      cssHeight,
-      dpr,
-      2,
-      this.#renderScale,
-    );
-
-    if (width === this.#width && height === this.#height) {
-      this.canvas.style.width = `${cssWidth}px`;
-      this.canvas.style.height = `${cssHeight}px`;
-      return;
-    }
-
-    this.#width = width;
-    this.#height = height;
-    this.canvas.width = width;
-    this.canvas.height = height;
-    this.canvas.style.width = `${cssWidth}px`;
-    this.canvas.style.height = `${cssHeight}px`;
-
-    if (this.#gl && this.#vars_loc) {
-      this.#setViewUniforms();
-    }
-
-    this.dispatchEvent(
-      new CustomEvent("render-resize", {
-        detail: { width, height },
-        bubbles: true,
-      }),
-    );
-
-    this.updateSceneRender();
   }
 
   /**
@@ -489,26 +424,18 @@ export class SDFCanvas extends HTMLElement {
   }
   set width(value) {
     const next = Math.max(1, Math.round(Number(value) || 0));
-    this.#autoResize = false;
-    this.#width = next;
-    this.canvas.width = next;
-    if (this.#gl && this.#vars_loc) {
-      this.#setViewUniforms();
-      this.updateSceneRender();
-    }
+    this.#targetWidth = next;
+    if (this.#targetHeight <= 0) this.#targetHeight = this.#height;
+    this.#applyResolution();
   }
   get width() {
     return this.#width;
   }
   set height(value) {
     const next = Math.max(1, Math.round(Number(value) || 0));
-    this.#autoResize = false;
-    this.#height = next;
-    this.canvas.height = next;
-    if (this.#gl && this.#vars_loc) {
-      this.#setViewUniforms();
-      this.updateSceneRender();
-    }
+    this.#targetHeight = next;
+    if (this.#targetWidth <= 0) this.#targetWidth = this.#width;
+    this.#applyResolution();
   }
   get height() {
     return this.#height;
@@ -522,21 +449,59 @@ export class SDFCanvas extends HTMLElement {
     this.#renderScale = Number.isFinite(next) && next > 0
       ? Math.min(1, next)
       : 1;
-    this.#syncCanvasSize();
+    // Re-apply the resolution so the quality change takes effect immediately.
+    this.#applyResolution();
   }
 
   /**
-   * Set the target aspect ratio used for responsive fitting.
-   * @param {number} width
-   * @param {number} height
+   * @brief Apply an explicit render resolution (drawing buffer size in
+   * pixels). The resolution is stored as a target and combined with the
+   * current {@link #renderScale}; call again or change `renderScale` to
+   * re-apply. The canvas element always fills the view (via shadow CSS), so a
+   * lower resolution simply renders more pixelated.
+   * @param {number} width new buffer width in pixels
+   * @param {number} height new buffer height in pixels
    */
-  setAspectRatio(width, height) {
-    const w = Number(width);
-    const h = Number(height);
-    if (!(w > 0) || !(h > 0)) return;
-    this.#aspectRatio = w / h;
-    this.#autoResize = true;
-    this.#syncCanvasSize();
+  setResolution(width, height) {
+    const w = Math.max(1, Math.round(Number(width) || 0));
+    const h = Math.max(1, Math.round(Number(height) || 0));
+    this.#targetWidth = w;
+    this.#targetHeight = h;
+    this.#applyResolution();
+  }
+
+  /**
+   * @brief Size the drawing buffer from the resolution target and the current
+   * render scale, then upload the view uniforms and re-render.
+   */
+  #applyResolution() {
+    const targetWidth = this.#targetWidth > 0 ? this.#targetWidth : this.#width;
+    const targetHeight = this.#targetHeight > 0
+      ? this.#targetHeight
+      : this.#height;
+    // dpr/cap of 1 here: the target is already in pixels, `renderScale`
+    // (quality) is the only scale applied.
+    const { width } = computeRenderSize(
+      targetWidth,
+      targetHeight,
+      1,
+      2,
+      this.#renderScale,
+    );
+    this.#width = width;
+    this.#height = Math.max(1, Math.round(targetHeight * this.#renderScale));
+    this.canvas.width = this.#width;
+    this.canvas.height = this.#height;
+    if (this.#gl && this.#vars_loc) {
+      this.#setViewUniforms();
+    }
+    this.dispatchEvent(
+      new CustomEvent("render-resize", {
+        detail: { width: this.#width, height: this.#height },
+        bubbles: true,
+      }),
+    );
+    this.updateSceneRender();
   }
 
   /** @brief update the shader uniform variable */

@@ -130,13 +130,20 @@ function setupQualityAndResolution(canvas) {
   const resolution_height_box = /** @type {HTMLInputElement|null}*/ (document
     .getElementById("height"));
 
-  // Canvas sizes itself responsively; resolution inputs control aspect ratio.
+  // The canvas element always fills the view (via shadow CSS); the resolution
+  // inputs set the drawing buffer instead. A low resolution therefore renders
+  // stretched (pixelated) while the canvas keeps filling the view. Width and
+  // height stay locked to each other by the current aspect ratio: changing
+  // one input re-derives the counterpart (and resets quality to full so the
+  // entered value is rendered exactly).
   let aspectRatio = (resolution_width_box?.valueAsNumber || 500) /
     (resolution_height_box?.valueAsNumber || 500);
   if (!Number.isFinite(aspectRatio) || aspectRatio <= 0) aspectRatio = 1;
 
   const syncResolutionInputs = () => {
-    if (resolution_width_box) resolution_width_box.value = String(canvas.width);
+    if (resolution_width_box) {
+      resolution_width_box.value = String(canvas.width);
+    }
     if (resolution_height_box) {
       resolution_height_box.value = String(canvas.height);
     }
@@ -145,32 +152,51 @@ function setupQualityAndResolution(canvas) {
     }
   };
 
-  const applyResolution = () => {
-    const w = resolution_width_box?.valueAsNumber || 500;
-    const h = resolution_height_box?.valueAsNumber || 500;
-    if (w > 0 && h > 0) {
-      aspectRatio = w / h;
-      canvas.setAspectRatio(w, h);
+  // First application (on load) matches the current view, so the canvas starts
+  // sharp; afterwards the resolution inputs fully own the buffer.
+  let initializedFromViewport = false;
+  /** @param {number} [w] width; falls back to the width input value
+   * @param {number} [h] height; falls back to the height input value */
+  const applyResolutionMode = (w, h) => {
+    if (!initializedFromViewport) {
+      initializedFromViewport = true;
+      const rect = canvas.canvas.getBoundingClientRect();
+      const dpr = Math.min(globalThis.devicePixelRatio || 1, 2);
+      const viewportW = Math.max(1, Math.round(rect.width * dpr));
+      const viewportH = Math.max(1, Math.round(rect.height * dpr));
+      if (
+        Number.isFinite(viewportW) && Number.isFinite(viewportH) &&
+        viewportW > 0 && viewportH > 0
+      ) {
+        canvas.setResolution(viewportW, viewportH);
+        return;
+      }
+      // Fall through to the input values when the element is not laid out yet.
     }
+    const width = w ?? (resolution_width_box?.valueAsNumber || 500);
+    const height = h ?? (resolution_height_box?.valueAsNumber || 500);
+    if (!(width > 0) || !(height > 0)) return;
+    canvas.setResolution(width, height);
   };
 
   resolution_width_box?.addEventListener("change", () => {
     if (!resolution_width_box || !resolution_height_box) return;
     const w = resolution_width_box.valueAsNumber;
     if (!(w > 0)) return;
-    resolution_height_box.value = String(
-      Math.max(1, Math.round(w / aspectRatio)),
-    );
-    applyResolution();
+    const h = Math.max(1, Math.round(w / aspectRatio));
+    // Entering a resolution means "render exactly this" -> quality to full.
+    applyFullQuality();
+    resolution_height_box.value = String(h);
+    applyResolutionMode(w, h);
   });
   resolution_height_box?.addEventListener("change", () => {
     if (!resolution_width_box || !resolution_height_box) return;
     const h = resolution_height_box.valueAsNumber;
     if (!(h > 0)) return;
-    resolution_width_box.value = String(
-      Math.max(1, Math.round(h * aspectRatio)),
-    );
-    applyResolution();
+    const w = Math.max(1, Math.round(h * aspectRatio));
+    applyFullQuality();
+    resolution_width_box.value = String(w);
+    applyResolutionMode(w, h);
   });
 
   canvas.addEventListener("render-resize", syncResolutionInputs);
@@ -189,16 +215,37 @@ function setupQualityAndResolution(canvas) {
     }
   };
 
+  /** @brief Reset quality to 100% so an entered resolution is rendered exactly. */
+  const applyFullQuality = () => {
+    if (!quality_box) return;
+    quality_box.value = "1";
+    applyQuality();
+  };
+
   quality_preset_box?.addEventListener("change", () => {
     if (!quality_box || !quality_preset_box) return;
     if (quality_preset_box.value === "custom") return;
     quality_box.value = quality_preset_box.value;
     applyQuality();
   });
+  // Mouse-wheel/custom quality: scroll over the number field to nudge it.
+  // stepUp/stepDown respect the min/max/step attributes; preventDefault stops
+  // the browser's inconsistent native number-input scrolling and keeps the
+  // sidebar/scrollbars from moving while the cursor is over the field.
+  quality_box?.addEventListener("wheel", (event) => {
+    if (!quality_box) return;
+    event.preventDefault();
+    if (event.deltaY < 0) {
+      quality_box.stepUp();
+    } else {
+      quality_box.stepDown();
+    }
+    applyQuality();
+  }, { passive: false });
   quality_box?.addEventListener("change", applyQuality);
 
   applyQuality();
-  applyResolution();
+  applyResolutionMode();
 }
 
 /**
